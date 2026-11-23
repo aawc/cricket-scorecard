@@ -16,6 +16,7 @@ Welcome to the technical documentation library for the **Cricket Scorecard PWA**
 | **Deployment** | [`deployment/DEPLOYMENT_AND_BACKEND_SETUP.md`](deployment/DEPLOYMENT_AND_BACKEND_SETUP.md#L1) | Turnkey guide for GitHub Pages, Cloudflare Workers & Google Sheets |
 | **Reports** | [`reports/BUG_REPORT.md`](reports/BUG_REPORT.md#L1) | Comprehensive audit log of identified bugs & resolutions |
 | **Reports** | [`reports/IMPROVEMENTS_AND_ISSUES_REPORT.md`](reports/IMPROVEMENTS_AND_ISSUES_REPORT.md#L1) | Feature backlog, enhancement ledger & usability suggestions |
+| **Reports** | [`reports/SECURITY_AUDIT_REPORT.md`](reports/SECURITY_AUDIT_REPORT.md#L1) | Red-team & cybersecurity architecture audit, critique & roadmap |
 | **Guides** | [`guides/BUG_REPORTING.md`](guides/BUG_REPORTING.md#L1) | Diagnostic bug reporting & issue reproduction workflow |
 | **Assets** | [`assets/FAVICON.md`](assets/FAVICON.md#L1) | Favicon design specifications & SVG asset notes |
 

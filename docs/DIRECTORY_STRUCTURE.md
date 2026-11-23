@@ -38,7 +38,8 @@ cricket-scorecard/
 │   │   └── DEPLOYMENT_AND_BACKEND_SETUP.md # Deployment manual for Pages, Workers, and GAS
 │   ├── reports/                     # Bug ledgers & improvement roadmaps
 │   │   ├── BUG_REPORT.md            # Historical bug audit & resolved issues ledger
-│   │   └── IMPROVEMENTS_AND_ISSUES_REPORT.md # Feature roadmap & backlog ledger
+│   │   ├── IMPROVEMENTS_AND_ISSUES_REPORT.md # Feature roadmap & backlog ledger
+│   │   └── SECURITY_AUDIT_REPORT.md # Security audit, red-team analysis & hardening roadmap
 │   ├── guides/                      # Operational guides for developers & reporters
 │   │   └── BUG_REPORTING.md         # Diagnostic reproduction & bug reporting workflow
 │   └── assets/                      # Media assets & icon generation notes

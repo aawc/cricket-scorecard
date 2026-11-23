@@ -9,6 +9,11 @@ Currently, only the latest deployment on the `main` branch is actively maintaine
 | Latest (`main` branch) | :white_check_mark: |
 | Older releases | :x: |
 
+## Security Audits & Technical Assessments
+
+A comprehensive multi-agent security audit was performed evaluating offensive attack vectors, cryptographic primitives, edge backend limits, and defensive controls:
+- **Comprehensive Audit Report**: [`docs/reports/SECURITY_AUDIT_REPORT.md`](docs/reports/SECURITY_AUDIT_REPORT.md#L1) (Detailed Red-Team, Defensive Architecture, and Independent Critique synthesis).
+
 ## Data Privacy & Architecture Security
 
 The **Cricket Scorecard PWA** is a standalone static web application designed with security and privacy as core principles:
