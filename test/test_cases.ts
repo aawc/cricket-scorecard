@@ -7029,6 +7029,442 @@ console.log("Running Test 56...");
         }
     }
 
+    // =========================================================================
+    // Test 120: Shared Release Metadata Resolver & Whole-Second UTC Timestamp Normalization
+    // =========================================================================
+    console.log("Running Test 120 (Release Metadata Resolver, Baseline Floor, Historical Cap & Strict JSON Extraction)...");
+    try {
+        const fs120 = await import("fs");
+        const path120 = await import("path");
+        const os120 = await import("os");
+        const url120 = await import("url");
+        const { execFileSync } = await import("child_process");
+
+        const fail120 = (msg: string): never => {
+            const err = new Error(msg);
+            err.name = "Test120Failure";
+            throw err;
+        };
+
+        const repoRoot120 = process.cwd();
+        const metadataScriptPath = path120.resolve(repoRoot120, "scripts/release-metadata.js");
+        if (!fs120.existsSync(metadataScriptPath)) {
+            fail120(`Missing module ${metadataScriptPath}`);
+        }
+
+        // 1. Static security check: zero occurrences of `new Function`
+        const metadataSource = fs120.readFileSync(metadataScriptPath, "utf8");
+        if (/new\s+Function\b/.test(metadataSource)) {
+            fail120("scripts/release-metadata.js must not use `new Function`");
+        }
+
+        const metadataMod: any = await import(url120.pathToFileURL(metadataScriptPath).href);
+        const {
+            parseSemanticVersion: parseVer120,
+            formatSemanticVersion: fmtVer120,
+            compareSemanticVersions: cmpVer120,
+            getNextSemanticVersion: nextVer120,
+            categorizeCommitMessage: catMsg120,
+            generateHighlights: genHighlights120,
+            normalizeUtcSecondsIso,
+            extractBaselineMetadata,
+            getMergedSemanticTags,
+            getCommitsBetween,
+            resolveReleaseMetadata,
+            injectVersionTsSource,
+            injectIndexHtmlVersion,
+            injectServiceWorkerCacheName
+        } = metadataMod;
+
+        for (const [fnName, fnVal] of [
+            ["parseSemanticVersion", parseVer120],
+            ["formatSemanticVersion", fmtVer120],
+            ["compareSemanticVersions", cmpVer120],
+            ["getNextSemanticVersion", nextVer120],
+            ["categorizeCommitMessage", catMsg120],
+            ["generateHighlights", genHighlights120],
+            ["normalizeUtcSecondsIso", normalizeUtcSecondsIso],
+            ["extractBaselineMetadata", extractBaselineMetadata],
+            ["getMergedSemanticTags", getMergedSemanticTags],
+            ["getCommitsBetween", getCommitsBetween],
+            ["resolveReleaseMetadata", resolveReleaseMetadata],
+            ["injectVersionTsSource", injectVersionTsSource],
+            ["injectIndexHtmlVersion", injectIndexHtmlVersion],
+            ["injectServiceWorkerCacheName", injectServiceWorkerCacheName]
+        ] as const) {
+            if (typeof fnVal !== "function") {
+                fail120(`scripts/release-metadata.js must export function ${fnName}`);
+            }
+        }
+
+        // 2. normalizeUtcSecondsIso truncation and validation
+        if (normalizeUtcSecondsIso("2026-12-21T08:50:14.987Z") !== "2026-12-21T08:50:14.000Z") {
+            fail120("normalizeUtcSecondsIso must truncate sub-second milliseconds to .000Z");
+        }
+        if (normalizeUtcSecondsIso("2026-12-21T01:50:14-07:00") !== "2026-12-21T08:50:14.000Z") {
+            fail120("normalizeUtcSecondsIso must convert offset timestamps to whole-second UTC ISO");
+        }
+        for (const badDate of ["not-a-date", ""]) {
+            let threw = false;
+            try {
+                normalizeUtcSecondsIso(badDate);
+            } catch {
+                threw = true;
+            }
+            if (!threw) {
+                fail120(`normalizeUtcSecondsIso(${JSON.stringify(badDate)}) must throw Error`);
+            }
+        }
+
+        // 3. compareSemanticVersions numerical ordering across year, month, and seq
+        const shuffledTags = ["v2027.01.001", "v2026.12.002", "v2026.09.001", "v2026.12.001", "v2026.11.002"];
+        const sortedTags = [...shuffledTags].sort(cmpVer120);
+        const expectedOrder = ["v2026.09.001", "v2026.11.002", "v2026.12.001", "v2026.12.002", "v2027.01.001"];
+        if (JSON.stringify(sortedTags) !== JSON.stringify(expectedOrder)) {
+            fail120(`compareSemanticVersions sorted ${JSON.stringify(sortedTags)}, expected ${JSON.stringify(expectedOrder)}`);
+        }
+        for (let i = 0; i < expectedOrder.length - 1; i++) {
+            if (!(cmpVer120(expectedOrder[i], expectedOrder[i + 1]) < 0)) {
+                fail120(`Expected ${expectedOrder[i]} < ${expectedOrder[i + 1]}`);
+            }
+        }
+
+        if (fmtVer120(2026, 12, 3) !== "v2026.12.003" || parseVer120("v2026.12.003")?.seq !== 3) {
+            fail120("formatSemanticVersion / parseSemanticVersion mismatch");
+        }
+        if (nextVer120(["v2026.12.002"], new Date("2026-12-21T00:00:00Z")) !== "v2026.12.003") {
+            fail120("getNextSemanticVersion failed to increment sequence");
+        }
+        if (catMsg120("feat(score): test") !== "feat" || catMsg120("fix(ui): bug") !== "fix") {
+            fail120("categorizeCommitMessage mismatch");
+        }
+        const sampleHighlights = genHighlights120([
+            { hash: "abc1234", author: "Dev", date: "2026-12-21", message: "feat(score): preserve $& $$ $0.00", category: "feat" }
+        ]);
+        if (sampleHighlights.length !== 1 || sampleHighlights[0] !== "Preserve $& $$ $0.00") {
+            fail120(`generateHighlights mismatch: ${JSON.stringify(sampleHighlights)}`);
+        }
+
+        // 4. resolveReleaseMetadata rejects invalid explicitTag and invalid explicitTimestamp
+        for (const badTag of ["v2026.13.001", "v1.0.0;echo", "invalid"]) {
+            let threw = false;
+            try {
+                resolveReleaseMetadata({ repoDir: repoRoot120, explicitTag: badTag });
+            } catch {
+                threw = true;
+            }
+            if (!threw) {
+                fail120(`resolveReleaseMetadata must reject invalid explicitTag ${JSON.stringify(badTag)}`);
+            }
+        }
+        {
+            let threw = false;
+            try {
+                resolveReleaseMetadata({ repoDir: repoRoot120, explicitTimestamp: "not-a-date" });
+            } catch {
+                threw = true;
+            }
+            if (!threw) {
+                fail120('resolveReleaseMetadata must reject invalid explicitTimestamp "not-a-date"');
+            }
+        }
+
+        // 5. extractBaselineMetadata(process.cwd()) matches committed src/version.ts exports
+        const cwdBaseline = extractBaselineMetadata(repoRoot120);
+        const liveAppVersion = (global as any).APP_VERSION;
+        const liveReleaseDate = (global as any).APP_RELEASE_DATE;
+        const liveReleaseTs = (global as any).APP_RELEASE_TIMESTAMP;
+        const liveReleaseHistory = (global as any).RELEASE_HISTORY;
+        if (
+            cwdBaseline.appVersion !== liveAppVersion ||
+            cwdBaseline.releaseDate !== liveReleaseDate ||
+            cwdBaseline.releaseTimestamp !== liveReleaseTs ||
+            !Array.isArray(cwdBaseline.releaseHistory) ||
+            cwdBaseline.releaseHistory.length !== liveReleaseHistory.length
+        ) {
+            fail120(`extractBaselineMetadata(process.cwd()) mismatch with src/version.ts exports`);
+        }
+
+        // 6. Isolated temporary git repository + non-git directory checks
+        const tmpRepoDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-meta-git-"));
+        const tmpNonGitDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-meta-nongit-"));
+        const gitEnv120 = {
+            ...process.env,
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_AUTHOR_NAME: "Test Scorer",
+            GIT_AUTHOR_EMAIL: "scorer@example.com",
+            GIT_COMMITTER_NAME: "Test Scorer",
+            GIT_COMMITTER_EMAIL: "scorer@example.com"
+        };
+        const runGit120 = (args: string[], extraEnv: Record<string, string> = {}) =>
+            execFileSync("git", args, {
+                cwd: tmpRepoDir,
+                env: { ...gitEnv120, ...extraEnv },
+                encoding: "utf8"
+            }).trim();
+
+        const minimalBaselineVersionTs = (ver: string, date: string, ts: string) => [
+            `export interface CommitInfo { hash: string; author: string; date: string; message: string; category?: string; }`,
+            `export interface ReleaseInfo { version: string; date: string; timestamp: string; highlights: string[]; commits: CommitInfo[]; }`,
+            `export const APP_VERSION = "${ver}";`,
+            `export const APP_RELEASE_DATE = "${date}";`,
+            `export const APP_RELEASE_TIMESTAMP = "${ts}";`,
+            `export const RELEASE_HISTORY: ReleaseInfo[] = ${JSON.stringify([{
+                version: ver,
+                date,
+                timestamp: ts,
+                highlights: ["Baseline release"],
+                commits: [{ hash: "0000001", author: "Test Scorer", date, message: "feat: initial baseline", category: "feat" }]
+            }], null, 4)};`,
+            ""
+        ].join("\n");
+
+        try {
+            // Non-git directory gracefully falls back to baseline
+            fs120.mkdirSync(path120.join(tmpNonGitDir, "src"), { recursive: true });
+            fs120.writeFileSync(
+                path120.join(tmpNonGitDir, "src/version.ts"),
+                minimalBaselineVersionTs("v2026.09.001", "2026-09-08", "2026-09-08T01:55:00.000Z"),
+                "utf8"
+            );
+            if (getMergedSemanticTags(tmpNonGitDir).length !== 0) {
+                fail120("getMergedSemanticTags on non-git directory must return []");
+            }
+            const nonGitMeta = resolveReleaseMetadata({ repoDir: tmpNonGitDir });
+            if (nonGitMeta.appVersion !== "v2026.09.001" || nonGitMeta.source !== "baseline" || nonGitMeta.releaseHistory.length !== 1) {
+                fail120(`Non-git directory must fall back to baseline, got: ${JSON.stringify(nonGitMeta)}`);
+            }
+
+            // Initialize temp git repo with baseline v2026.09.001 and an older tag v2026.08.001
+            runGit120(["init"]);
+            fs120.mkdirSync(path120.join(tmpRepoDir, "src"), { recursive: true });
+            fs120.writeFileSync(
+                path120.join(tmpRepoDir, "src/version.ts"),
+                minimalBaselineVersionTs("v2026.09.001", "2026-09-08", "2026-09-08T01:55:00.000Z"),
+                "utf8"
+            );
+            runGit120(["add", "src/version.ts"]);
+            runGit120(["commit", "-m", "feat: baseline commit"], {
+                GIT_AUTHOR_DATE: "2026-09-08T01:55:00Z",
+                GIT_COMMITTER_DATE: "2026-09-08T01:55:00Z"
+            });
+            runGit120(["tag", "-a", "v2026.08.001", "-m", "Older tag"], {
+                GIT_AUTHOR_DATE: "2026-08-01T00:00:00Z",
+                GIT_COMMITTER_DATE: "2026-08-01T00:00:00Z"
+            });
+
+            const metaWithOlderTag = resolveReleaseMetadata({ repoDir: tmpRepoDir });
+            if (
+                metaWithOlderTag.appVersion !== "v2026.09.001" ||
+                metaWithOlderTag.source !== "baseline" ||
+                metaWithOlderTag.releaseHistory.length !== 1
+            ) {
+                fail120(`Older tag v2026.08.001 must not downgrade baseline or duplicate history: ${JSON.stringify(metaWithOlderTag)}`);
+            }
+
+            // New feature commit with special JS replacement/bracket characters + annotated tag v2026.12.003
+            const specialMsg = "feat(score): preserve $& $$ $0.00 and arr[0]; formatting";
+            fs120.writeFileSync(path120.join(tmpRepoDir, "src/feature.ts"), "export const x = 1;\n", "utf8");
+            runGit120(["add", "src/feature.ts"]);
+            runGit120(["commit", "-m", specialMsg], {
+                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
+                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
+            });
+            runGit120(["tag", "-a", "v2026.12.003", "-m", "Release v2026.12.003"], {
+                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
+                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
+            });
+
+            const metaTag003 = resolveReleaseMetadata({ repoDir: tmpRepoDir });
+            if (
+                metaTag003.appVersion !== "v2026.12.003" ||
+                metaTag003.releaseDate !== "2026-12-21" ||
+                metaTag003.releaseTimestamp !== "2026-12-21T08:50:14.000Z" ||
+                metaTag003.source !== "git-tag" ||
+                metaTag003.releaseHistory.length !== 2 ||
+                metaTag003.releaseHistory[0].version !== "v2026.12.003" ||
+                metaTag003.releaseHistory[1].version !== "v2026.09.001" ||
+                metaTag003.releaseHistory[0].commits[0]?.message !== specialMsg
+            ) {
+                fail120(`v2026.12.003 resolution mismatch: ${JSON.stringify(metaTag003)}`);
+            }
+
+            // Second commit without tagging yet + explicit in-flight synthesis
+            fs120.writeFileSync(path120.join(tmpRepoDir, "src/badge.ts"), "export const y = 2;\n", "utf8");
+            runGit120(["add", "src/badge.ts"]);
+            runGit120(["commit", "-m", "fix(ui): repair badge"], {
+                GIT_AUTHOR_DATE: "2026-12-21T08:59:00Z",
+                GIT_COMMITTER_DATE: "2026-12-21T08:59:00Z"
+            });
+
+            const metaExplicit004 = resolveReleaseMetadata({
+                repoDir: tmpRepoDir,
+                explicitTag: "v2026.12.004",
+                explicitTimestamp: "2026-12-21T09:00:00.789Z"
+            });
+            if (
+                metaExplicit004.appVersion !== "v2026.12.004" ||
+                metaExplicit004.releaseTimestamp !== "2026-12-21T09:00:00.000Z" ||
+                metaExplicit004.source !== "explicit" ||
+                JSON.stringify(metaExplicit004.releaseHistory.map((r: any) => r.version)) !== JSON.stringify(["v2026.12.004", "v2026.12.003", "v2026.09.001"])
+            ) {
+                fail120(`Explicit in-flight v2026.12.004 mismatch: ${JSON.stringify(metaExplicit004)}`);
+            }
+
+            // Historical cap: tag v2026.12.004 then resolve with explicitTag: "v2026.12.003"
+            runGit120(["tag", "-a", "v2026.12.004", "-m", "Release v2026.12.004"], {
+                GIT_AUTHOR_DATE: "2026-12-21T09:00:00Z",
+                GIT_COMMITTER_DATE: "2026-12-21T09:00:00Z"
+            });
+            const metaCapped003 = resolveReleaseMetadata({
+                repoDir: tmpRepoDir,
+                explicitTag: "v2026.12.003"
+            });
+            if (
+                metaCapped003.appVersion !== "v2026.12.003" ||
+                JSON.stringify(metaCapped003.releaseHistory.map((r: any) => r.version)) !== JSON.stringify(["v2026.12.003", "v2026.09.001"])
+            ) {
+                fail120(`Historical cap at v2026.12.003 leaked newer release: ${JSON.stringify(metaCapped003)}`);
+            }
+
+            // Legacy chore(release): filtering
+            fs120.writeFileSync(path120.join(tmpRepoDir, "src/rules2.ts"), "export const z = 3;\n", "utf8");
+            runGit120(["add", "src/rules2.ts"]);
+            runGit120(["commit", "-m", "feat(rules): add check"], {
+                GIT_AUTHOR_DATE: "2026-12-21T09:05:00Z",
+                GIT_COMMITTER_DATE: "2026-12-21T09:05:00Z"
+            });
+            runGit120(["commit", "--allow-empty", "-m", "chore(release): v2026.12.005 [skip ci]"], {
+                GIT_AUTHOR_DATE: "2026-12-21T09:06:00Z",
+                GIT_COMMITTER_DATE: "2026-12-21T09:06:00Z"
+            });
+            runGit120(["tag", "-a", "v2026.12.005", "-m", "Release v2026.12.005"], {
+                GIT_AUTHOR_DATE: "2026-12-21T09:06:00Z",
+                GIT_COMMITTER_DATE: "2026-12-21T09:06:00Z"
+            });
+            const commits005 = getCommitsBetween(tmpRepoDir, "v2026.12.004", "v2026.12.005");
+            if (
+                commits005.length !== 1 ||
+                commits005[0].message !== "feat(rules): add check"
+            ) {
+                fail120(`Legacy chore(release): commit must be filtered out, got: ${JSON.stringify(commits005)}`);
+            }
+
+            // String-injection helpers preserve special replacement characters verbatim
+            const injectedVersionTs = injectVersionTsSource(
+                fs120.readFileSync(path120.join(tmpRepoDir, "src/version.ts"), "utf8"),
+                metaTag003
+            );
+            if (!injectedVersionTs.includes(specialMsg)) {
+                fail120("injectVersionTsSource corrupted special characters ($& $$ $0.00 / arr[0];)");
+            }
+            const injectedHtml = injectIndexHtmlVersion(
+                '<footer><span id="footer-version-text">v2026.09.001</span></footer>',
+                "v2026.12.003"
+            );
+            if (!injectedHtml.includes('<span id="footer-version-text">v2026.12.003</span>')) {
+                fail120("injectIndexHtmlVersion failed to inject version");
+            }
+            const injectedSw = injectServiceWorkerCacheName(
+                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';",
+                "v2026.12.003"
+            );
+            if (!injectedSw.includes("const CACHE_NAME = 'cricket-scorecard-v2026.12.003';")) {
+                fail120("injectServiceWorkerCacheName failed to inject version");
+            }
+        } finally {
+            fs120.rmSync(tmpRepoDir, { recursive: true, force: true });
+            fs120.rmSync(tmpNonGitDir, { recursive: true, force: true });
+        }
+
+        // 7. Phase 1 review hardenings: git ref '-' rejection, missing-anchor errors, non-stateful SW cache regex, empty CRICKET_RELEASE_TAG
+        for (const badRef of ["-n", "--exec=id", " -p"]) {
+            let threwTag = false;
+            try {
+                getMergedSemanticTags(repoRoot120, badRef);
+            } catch {
+                threwTag = true;
+            }
+            if (!threwTag) {
+                fail120(`getMergedSemanticTags must reject option-like headRef ${JSON.stringify(badRef)}`);
+            }
+
+            let threwPrev = false;
+            try {
+                getCommitsBetween(repoRoot120, badRef, "HEAD");
+            } catch {
+                threwPrev = true;
+            }
+            if (!threwPrev) {
+                fail120(`getCommitsBetween must reject option-like previousRef ${JSON.stringify(badRef)}`);
+            }
+
+            let threwTarget = false;
+            try {
+                getCommitsBetween(repoRoot120, null, badRef);
+            } catch {
+                threwTarget = true;
+            }
+            if (!threwTarget) {
+                fail120(`getCommitsBetween must reject option-like targetRef ${JSON.stringify(badRef)}`);
+            }
+        }
+
+        const assertThrows = (fn: () => void, label: string) => {
+            let threw = false;
+            try {
+                fn();
+            } catch {
+                threw = true;
+            }
+            if (!threw) {
+                fail120(`${label} must throw Error on missing anchor`);
+            }
+        };
+        assertThrows(
+            () => injectVersionTsSource('export const APP_VERSION = "v2026.09.001";', cwdBaseline),
+            "injectVersionTsSource missing APP_RELEASE_DATE"
+        );
+        assertThrows(
+            () => injectIndexHtmlVersion("<footer>no anchor</footer>", "v2026.12.099"),
+            "injectIndexHtmlVersion missing #footer-version-text"
+        );
+        assertThrows(
+            () => injectServiceWorkerCacheName("const OTHER = 1;", "v2026.12.099"),
+            "injectServiceWorkerCacheName missing CACHE_NAME"
+        );
+
+        // Consecutive calls to injectServiceWorkerCacheName must not fail due to stateful regex lastIndex
+        const swSample = "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\n";
+        if (
+            !injectServiceWorkerCacheName(swSample, "v2026.12.003").includes("cricket-scorecard-v2026.12.003") ||
+            !injectServiceWorkerCacheName(swSample, "v2026.12.004").includes("cricket-scorecard-v2026.12.004")
+        ) {
+            fail120("injectServiceWorkerCacheName failed on consecutive calls");
+        }
+
+        // CRICKET_RELEASE_TAG="" acts as unset
+        const prevEnvTag = process.env.CRICKET_RELEASE_TAG;
+        const prevEnvTs = process.env.CRICKET_RELEASE_TIMESTAMP;
+        try {
+            process.env.CRICKET_RELEASE_TAG = "";
+            process.env.CRICKET_RELEASE_TIMESTAMP = "";
+            const emptyEnvMeta = resolveReleaseMetadata({ repoDir: repoRoot120 });
+            if (emptyEnvMeta.appVersion !== liveAppVersion) {
+                fail120(`Empty CRICKET_RELEASE_TAG="" should act as unset, got ${emptyEnvMeta.appVersion}`);
+            }
+        } finally {
+            if (prevEnvTag === undefined) delete process.env.CRICKET_RELEASE_TAG;
+            else process.env.CRICKET_RELEASE_TAG = prevEnvTag;
+            if (prevEnvTs === undefined) delete process.env.CRICKET_RELEASE_TIMESTAMP;
+            else process.env.CRICKET_RELEASE_TIMESTAMP = prevEnvTs;
+        }
+
+    } catch (err: any) {
+        console.error(`[FAIL] Test 120 Failed: ${err?.message ?? err}`);
+        process.exit(1);
+    }
+
     const { runVoiceTests } = await import('./voice_test_cases.js');
     await runVoiceTests();
 
