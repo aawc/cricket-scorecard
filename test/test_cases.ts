@@ -4483,10 +4483,10 @@ console.log("Running Test 56...");
     }
 
     // =========================================================================
-    // Test 103: Semantic Release CLI, Doc-Only Gate, Commit-Before-Tag & Chained Pages Workflow
+    // Test 103: Semantic Release CLI, Doc-Only Gate, Zero-Bot-Commit Build-Before-Tag & Chained Pages Workflow
     // =========================================================================
     {
-        console.log("Running Test 103 (Semantic Release CLI, Doc-Only Gate, Commit-Before-Tag & Chained Pages Workflow)...");
+        console.log("Running Test 103 (Semantic Release CLI, Doc-Only Gate, Zero-Bot-Commit Build-Before-Tag & Chained Pages Workflow)...");
         const fs103 = await import("fs");
         const path103 = await import("path");
         const os103 = await import("os");
@@ -4500,6 +4500,17 @@ console.log("Running Test 56...");
             console.error("[FAIL] Test 103 Failed: scripts/release.js must guard CLI execution with isMainModule");
             process.exit(1);
         }
+        if (/new\s+Function\b/.test(releaseScriptContent)) {
+            console.error("[FAIL] Test 103 Failed: scripts/release.js must not use `new Function`");
+            process.exit(1);
+        }
+        if (/(?:runGit|execFileSync)\s*\([^;\n]*["']commit["']/.test(releaseScriptContent)) {
+            console.error("[FAIL] Test 103 Failed: scripts/release.js must not execute `git commit`");
+            process.exit(1);
+        }
+
+        const metadataMod103: any = await import(url103.pathToFileURL(path103.resolve(repoRoot, "scripts/release-metadata.js")).href);
+        const { resolveReleaseMetadata: resolveMeta103, normalizeUtcSecondsIso: normTs103 } = metadataMod103;
 
         const releaseHref: string = url103.pathToFileURL(releaseScriptPath).href;
         const releaseMod: any = await import(releaseHref);
@@ -4536,6 +4547,26 @@ console.log("Running Test 56...");
         }
         if (resolvePreferredRemote(["origin"]) !== "origin") {
             console.error("[FAIL] Test 103 Failed: resolvePreferredRemote(['origin']) must return 'origin'");
+            process.exit(1);
+        }
+        let threwBadPreferredRemote = false;
+        try {
+            resolvePreferredRemote(["origin"], "--force");
+        } catch (err) {
+            threwBadPreferredRemote = err instanceof Error;
+        }
+        if (!threwBadPreferredRemote) {
+            console.error("[FAIL] Test 103 Failed: resolvePreferredRemote(['origin'], '--force') must throw Error");
+            process.exit(1);
+        }
+        let threwBadDiscoveredRemote = false;
+        try {
+            resolvePreferredRemote(["--upload-pack=evil", "origin"]);
+        } catch (err) {
+            threwBadDiscoveredRemote = err instanceof Error;
+        }
+        if (!threwBadDiscoveredRemote) {
+            console.error("[FAIL] Test 103 Failed: resolvePreferredRemote(['--upload-pack=evil', 'origin']) must throw Error");
             process.exit(1);
         }
 
@@ -4602,10 +4633,12 @@ console.log("Running Test 56...");
         // 4. End-to-end execution of scripts/release.js inside an isolated temporary git repository
         const tmpDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-test-"));
         const ghOutDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-ghout-"));
+        const remotePushDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-remotepush-"));
         const remoteDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-remote-"));
         const cleanupTmp103 = () => {
             fs103.rmSync(tmpDir, { recursive: true, force: true });
             fs103.rmSync(ghOutDir, { recursive: true, force: true });
+            fs103.rmSync(remotePushDir, { recursive: true, force: true });
             fs103.rmSync(remoteDir, { recursive: true, force: true });
         };
         try {
@@ -4622,14 +4655,26 @@ console.log("Running Test 56...");
                 GIT_COMMITTER_EMAIL: "test@example.com",
                 GIT_CONFIG_GLOBAL: "/dev/null"
             };
-            const runGit = (args: string[]) =>
-                execFileSync("git", args, { cwd: tmpDir, env: gitEnv, encoding: "utf8" }).trim();
+            const runGit = (args: string[], cwdDir: string = tmpDir) =>
+                execFileSync("git", args, { cwd: cwdDir, env: gitEnv, encoding: "utf8" }).trim();
 
             runGit(["init"]);
             runGit(["symbolic-ref", "HEAD", "refs/heads/main"]);
 
             fs103.mkdirSync(path103.join(tmpDir, "src"), { recursive: true });
             fs103.mkdirSync(path103.join(tmpDir, "public"), { recursive: true });
+            fs103.mkdirSync(path103.join(tmpDir, "scripts"), { recursive: true });
+            fs103.symlinkSync(path103.join(repoRoot, "node_modules"), path103.join(tmpDir, "node_modules"), "dir");
+
+            fs103.writeFileSync(path103.join(tmpDir, ".gitignore"), "node_modules/\ndist/\n", "utf8");
+            fs103.copyFileSync(path103.join(repoRoot, "vite.config.js"), path103.join(tmpDir, "vite.config.js"));
+            fs103.copyFileSync(path103.join(repoRoot, "tsconfig.json"), path103.join(tmpDir, "tsconfig.json"));
+            for (const scriptFile of ["release-metadata.js", "build-sw.js", "release.js", "extract-release-notes.js"]) {
+                fs103.copyFileSync(
+                    path103.join(repoRoot, "scripts", scriptFile),
+                    path103.join(tmpDir, "scripts", scriptFile)
+                );
+            }
 
             fs103.writeFileSync(
                 path103.join(tmpDir, "package.json"),
@@ -4639,21 +4684,47 @@ console.log("Running Test 56...");
                     type: "module",
                     scripts: {
                         test: "node -e \"process.exit(0)\"",
-                        build: "node -e \"process.exit(0)\""
+                        build: "tsc && vite build && node scripts/build-sw.js"
                     }
                 }, null, 2) + "\n"
             );
-            fs103.copyFileSync(
-                path103.join(repoRoot, "src/version.ts"),
-                path103.join(tmpDir, "src/version.ts")
+            fs103.writeFileSync(
+                path103.join(tmpDir, "src/version.ts"),
+                [
+                    "export interface CommitInfo { hash: string; author: string; date: string; message: string; category?: \"feat\" | \"fix\" | \"docs\" | \"refactor\" | \"test\" | \"perf\" | \"chore\"; }",
+                    "export interface ReleaseInfo { version: string; date: string; timestamp: string; highlights: string[]; commits: CommitInfo[]; }",
+                    "export const APP_VERSION = \"v2026.09.001\";",
+                    "export const APP_RELEASE_DATE = \"2026-09-08\";",
+                    "export const APP_RELEASE_TIMESTAMP = \"2026-09-08T01:55:00.000Z\";",
+                    `export const RELEASE_HISTORY: ReleaseInfo[] = ${JSON.stringify([{
+                        version: "v2026.09.001",
+                        date: "2026-09-08",
+                        timestamp: "2026-09-08T01:55:00.000Z",
+                        highlights: ["Initial seed baseline"],
+                        commits: [{ hash: "0000001", author: "Test Runner", date: "2026-09-08", message: "chore: initial seed", category: "chore" }]
+                    }], null, 4)};`,
+                    "export function getLatestRelease(): ReleaseInfo { return RELEASE_HISTORY[0]; }",
+                    "export function getAllReleases(): ReleaseInfo[] { return [...RELEASE_HISTORY]; }",
+                    ""
+                ].join("\n"),
+                "utf8"
+            );
+            fs103.writeFileSync(
+                path103.join(tmpDir, "src/app.ts"),
+                [
+                    "import { APP_VERSION, APP_RELEASE_TIMESTAMP, RELEASE_HISTORY } from \"./version.js\";",
+                    "console.log(APP_VERSION, APP_RELEASE_TIMESTAMP, RELEASE_HISTORY.length);",
+                    ""
+                ].join("\n"),
+                "utf8"
             );
             fs103.writeFileSync(
                 path103.join(tmpDir, "public/sw.js"),
-                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\n"
+                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\nconst ASSETS = [\n    'index.html'\n];\n"
             );
             fs103.writeFileSync(
                 path103.join(tmpDir, "index.html"),
-                "<footer><span id=\"footer-version-text\">v2026.09.001</span></footer>\n"
+                "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Test</title></head><body><footer><span id=\"footer-version-text\">v2026.09.001</span></footer><script type=\"module\" src=\"/src/app.ts\"></script></body></html>\n"
             );
             fs103.writeFileSync(path103.join(tmpDir, "AGENTS.md"), "# Agent Guidelines\n");
 
@@ -4661,17 +4732,24 @@ console.log("Running Test 56...");
             runGit(["commit", "-m", "chore: initial seed"]);
             runGit(["tag", "-a", "v2026.09.001", "-m", "Release v2026.09.001"]);
 
-            // Add releasable commit whose subject contains literal `];` to guard RELEASE_HISTORY parser
+            // Add releasable commit whose subject contains literal `arr[0];` to guard history parsing
             fs103.writeFileSync(path103.join(tmpDir, "src/sync.ts"), "export const liveSync = true;\n");
             runGit(["add", "src/sync.ts"]);
             runGit(["commit", "-m", "fix(ui): guard arr[0]; prevent crash"]);
 
+            const trackedFilesToPreserve = ["src/version.ts", "package.json", "public/sw.js", "index.html"];
+            const snapshotTrackedBytes = () =>
+                Object.fromEntries(trackedFilesToPreserve.map(rel => [rel, fs103.readFileSync(path103.join(tmpDir, rel))]));
+            const beforeBytes1 = snapshotTrackedBytes();
+            const headShaBefore1 = runGit(["rev-parse", "HEAD"]);
+
             const ghOutputFile1 = path103.join(ghOutDir, "github_output_1.txt");
             fs103.writeFileSync(ghOutputFile1, "");
+            const tmpReleaseScriptPath = path103.join(tmpDir, "scripts/release.js");
 
             execFileSync(
                 process.execPath,
-                [releaseScriptPath, "--ci", "--skip-tests", "--no-push"],
+                [tmpReleaseScriptPath, "--ci", "--skip-tests", "--no-push"],
                 {
                     cwd: tmpDir,
                     env: {
@@ -4683,14 +4761,22 @@ console.log("Running Test 56...");
                 }
             );
 
+            // 4.1 Zero bot commits: HEAD SHA unchanged
+            const headShaAfter1 = runGit(["rev-parse", "HEAD"]);
+            if (headShaAfter1 !== headShaBefore1) {
+                fail103(`[FAIL] Test 103 Failed: Zero-bot-commit release must not advance HEAD (${headShaBefore1} -> ${headShaAfter1})`);
+            }
+
+            // 4.2 Clean working tree & 100% byte-identical tracked files
             const dirtyAfterRelease = runGit(["status", "--porcelain"]);
             if (dirtyAfterRelease !== "") {
                 fail103(`[FAIL] Test 103 Failed: Expected clean working tree after --ci release, got:\n${dirtyAfterRelease}`);
             }
-
-            const headSubject = runGit(["log", "-n", "1", "--pretty=%s"]);
-            if (!/^chore\(release\): v\d{4}\.\d{2}\.\d{3} \[skip ci\]$/.test(headSubject)) {
-                fail103(`[FAIL] Test 103 Failed: Expected release commit subject 'chore(release): vYYYY.MM.NNN [skip ci]', got "${headSubject}"`);
+            for (const rel of trackedFilesToPreserve) {
+                const afterBuf = fs103.readFileSync(path103.join(tmpDir, rel));
+                if (!beforeBytes1[rel].equals(afterBuf)) {
+                    fail103(`[FAIL] Test 103 Failed: Tracked file ${rel} was mutated during zero-bot-commit release`);
+                }
             }
 
             const ghOut1 = fs103.readFileSync(ghOutputFile1, "utf8");
@@ -4705,19 +4791,40 @@ console.log("Running Test 56...");
                 fail103(`[FAIL] Test 103 Failed: Invalid new tag in GITHUB_OUTPUT: ${JSON.stringify(outMap1)}`);
             }
 
-            const headSha1 = runGit(["rev-parse", "HEAD"]);
+            // 4.3 Annotated tag points directly to feature commit HEAD
             const tagTargetSha = runGit(["rev-parse", `${newTag}^{commit}`]);
-            if (tagTargetSha !== headSha1) {
-                fail103(`[FAIL] Test 103 Failed: Tag ${newTag} (${tagTargetSha}) does not point to release commit HEAD (${headSha1}) — git commit must run BEFORE git tag -a`);
+            if (tagTargetSha !== headShaBefore1) {
+                fail103(`[FAIL] Test 103 Failed: Tag ${newTag} (${tagTargetSha}) must point directly to feature commit ${headShaBefore1}`);
+            }
+            if (outMap1["skipped"] !== "false" || outMap1["release_sha"] !== headShaBefore1) {
+                fail103(`[FAIL] Test 103 Failed: GITHUB_OUTPUT mismatch after release: ${JSON.stringify(outMap1)} (expected skipped=false, release_sha=${headShaBefore1})`);
             }
 
-            const versionTsAtTag = runGit(["show", `${newTag}:src/version.ts`]);
-            if (!versionTsAtTag.includes(`APP_VERSION = "${newTag}"`)) {
-                fail103(`[FAIL] Test 103 Failed: ${newTag}:src/version.ts does not contain APP_VERSION = "${newTag}"`);
+            // 4.4 Release timestamp parity + real dist/ build-time injection checks
+            const releaseTs1 = outMap1["release_timestamp"];
+            if (!releaseTs1 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/.test(releaseTs1)) {
+                fail103(`[FAIL] Test 103 Failed: GITHUB_OUTPUT release_timestamp must match whole-second UTC ISO, got ${JSON.stringify(outMap1)}`);
+            }
+            const tagCreatorDateRaw = runGit(["for-each-ref", "--format=%(creatordate:iso-strict)", `refs/tags/${newTag}`]);
+            if (!tagCreatorDateRaw || normTs103(tagCreatorDateRaw) !== releaseTs1) {
+                fail103(`[FAIL] Test 103 Failed: Tag ${newTag} creatordate (${tagCreatorDateRaw}) does not match release_timestamp (${releaseTs1})`);
             }
 
-            if (outMap1["skipped"] !== "false" || outMap1["release_sha"] !== headSha1) {
-                fail103(`[FAIL] Test 103 Failed: GITHUB_OUTPUT mismatch after release: ${JSON.stringify(outMap1)} (expected skipped=false, release_sha=${headSha1})`);
+            const builtHtml1 = fs103.readFileSync(path103.join(tmpDir, "dist/index.html"), "utf8");
+            const builtSw1 = fs103.readFileSync(path103.join(tmpDir, "dist/sw.js"), "utf8");
+            const builtAssetsDir1 = path103.join(tmpDir, "dist/assets");
+            const builtJsFiles1 = fs103.existsSync(builtAssetsDir1)
+                ? fs103.readdirSync(builtAssetsDir1).filter(f => f.endsWith(".js"))
+                : [];
+            const builtJsConcat1 = builtJsFiles1
+                .map(f => fs103.readFileSync(path103.join(builtAssetsDir1, f), "utf8"))
+                .join("\n");
+            if (!builtHtml1.includes(newTag) ||
+                !builtSw1.includes(`cricket-scorecard-${newTag}`) ||
+                builtJsFiles1.length === 0 ||
+                !builtJsConcat1.includes(newTag) ||
+                !builtJsConcat1.includes(releaseTs1)) {
+                fail103(`[FAIL] Test 103 Failed: Built dist/ artifacts missing injected ${newTag} or ${releaseTs1}`);
             }
 
             // Second commit: pure-markdown edit on top of newTag must skip release
@@ -4731,7 +4838,7 @@ console.log("Running Test 56...");
 
             execFileSync(
                 process.execPath,
-                [releaseScriptPath, "--ci", "--skip-tests", "--no-push"],
+                [tmpReleaseScriptPath, "--ci", "--skip-tests", "--no-push"],
                 {
                     cwd: tmpDir,
                     env: {
@@ -4749,8 +4856,11 @@ console.log("Running Test 56...");
                 const eqIdx = line.indexOf("=");
                 if (eqIdx > 0) outMap2[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
             }
-            if (outMap2["skipped"] !== "true" || outMap2["release_sha"] !== docHeadSha) {
-                fail103(`[FAIL] Test 103 Failed: Pure-markdown commit must emit skipped=true and release_sha=${docHeadSha}, got: ${JSON.stringify(outMap2)}`);
+            if (outMap2["skipped"] !== "true" ||
+                outMap2["tag"] !== newTag ||
+                outMap2["release_sha"] !== docHeadSha ||
+                outMap2["release_timestamp"] !== "") {
+                fail103(`[FAIL] Test 103 Failed: Pure-markdown commit must emit skipped=true, tag=${newTag}, release_sha=${docHeadSha}, release_timestamp='', got: ${JSON.stringify(outMap2)}`);
             }
 
             const allTagsAfterDoc = runGit(["tag", "-l", "v*"]).split(/\r?\n/).filter(Boolean);
@@ -4758,44 +4868,90 @@ console.log("Running Test 56...");
                 fail103(`[FAIL] Test 103 Failed: Pure-markdown commit must not mint a new tag, got tags: ${JSON.stringify(allTagsAfterDoc)}`);
             }
 
-            // Third commit: local non-CI release must omit [skip ci] and preserve RELEASE_HISTORY despite `arr[0];` in prior release
+            // 4.5 Bare remote push check (`--ci --skip-tests` against bare origin) + special characters `$& $$ $0.00`
+            execFileSync("git", ["init", "--bare"], { cwd: remotePushDir, env: gitEnv, encoding: "utf8" });
+            runGit(["remote", "add", "origin", remotePushDir]);
+
             fs103.writeFileSync(path103.join(tmpDir, "src/ui_patch.ts"), "export const patched = 1;\n");
             runGit(["add", "src/ui_patch.ts"]);
-            runGit(["commit", "-m", "feat: add ui patch"]);
+            runGit(["commit", "-m", "feat: add ui patch with $& $$ $0.00"]);
+            const headShaBefore3 = runGit(["rev-parse", "HEAD"]);
+            runGit(["push", "--quiet", "origin", "main", "refs/tags/v2026.09.001", `refs/tags/${newTag}`]);
+
+            const ghOutputFile3 = path103.join(ghOutDir, "github_output_3.txt");
+            fs103.writeFileSync(ghOutputFile3, "");
 
             execFileSync(
                 process.execPath,
-                [releaseScriptPath, "--skip-tests", "--no-push"],
+                [tmpReleaseScriptPath, "--ci", "--skip-tests"],
                 {
                     cwd: tmpDir,
-                    env: gitEnv,
+                    env: {
+                        ...process.env,
+                        GITHUB_OUTPUT: ghOutputFile3,
+                        GIT_CONFIG_GLOBAL: "/dev/null"
+                    },
                     encoding: "utf8"
                 }
             );
 
-            const localHeadSubject = runGit(["log", "-n", "1", "--pretty=%s"]);
-            if (!/^chore\(release\): v\d{4}\.\d{2}\.\d{3}$/.test(localHeadSubject) || localHeadSubject.includes("[skip ci]")) {
-                fail103(`[FAIL] Test 103 Failed: Local non-CI release commit must omit [skip ci], got "${localHeadSubject}"`);
+            const ghOut3 = fs103.readFileSync(ghOutputFile3, "utf8");
+            const outMap3: Record<string, string> = {};
+            for (const line of ghOut3.split(/\r?\n/).filter(Boolean)) {
+                const eqIdx = line.indexOf("=");
+                if (eqIdx > 0) outMap3[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
+            }
+            const newTag2 = outMap3["tag"];
+            if (!newTag2 || !/^v\d{4}\.\d{2}\.\d{3}$/.test(newTag2) || newTag2 === newTag || newTag2 === "v2026.09.001") {
+                fail103(`[FAIL] Test 103 Failed: Invalid consecutive release tag in GITHUB_OUTPUT: ${JSON.stringify(outMap3)}`);
+            }
+            if (runGit(["rev-parse", "HEAD"]) !== headShaBefore3 || runGit(["status", "--porcelain"]) !== "") {
+                fail103("[FAIL] Test 103 Failed: Consecutive push release mutated HEAD or working tree");
+            }
+            for (const rel of trackedFilesToPreserve) {
+                const afterBuf3 = fs103.readFileSync(path103.join(tmpDir, rel));
+                if (!beforeBytes1[rel].equals(afterBuf3)) {
+                    fail103(`[FAIL] Test 103 Failed: Tracked file ${rel} was mutated during consecutive push release`);
+                }
             }
 
-            const versionAfterSecondRelease = fs103.readFileSync(path103.join(tmpDir, "src/version.ts"), "utf8");
-            const historyMatch = versionAfterSecondRelease.match(/export const RELEASE_HISTORY:\s*ReleaseInfo\[\]\s*=\s*(\[\s*\]|\[[\s\S]*?\n\]);/);
-            if (!historyMatch) {
-                fail103("[FAIL] Test 103 Failed: Could not match RELEASE_HISTORY array in generated src/version.ts");
-            }
-            const parsedHistory = new Function(`return (${historyMatch[1]});`)();
-            if (!Array.isArray(parsedHistory) || parsedHistory.length < 3) {
-                fail103(`[FAIL] Test 103 Failed: RELEASE_HISTORY was truncated by 'arr[0];' commit subject; expected >= 3 releases, got ${parsedHistory?.length}`);
+            const remoteTagTarget = runGit(["--git-dir", remotePushDir, "rev-parse", `refs/tags/${newTag2}^{commit}`]);
+            const remoteMainTip = runGit(["--git-dir", remotePushDir, "rev-parse", "refs/heads/main"]);
+            if (remoteTagTarget !== headShaBefore3 || remoteMainTip !== headShaBefore3) {
+                fail103(`[FAIL] Test 103 Failed: Bare origin push mismatch — tag target=${remoteTagTarget}, origin/main=${remoteMainTip}, expected=${headShaBefore3}`);
             }
 
-            const extractNotesScriptPath = path103.resolve(repoRoot, "scripts/extract-release-notes.js");
+            runGit(["remote", "remove", "origin"]);
+
+            // 4.6 Consecutive release metadata resolution & extract-release-notes.js verification (zero `new Function`)
+            const resolvedMeta = resolveMeta103({ repoDir: tmpDir });
+            const expectedVersions = [newTag2, newTag, "v2026.09.001"];
+            const actualVersions = resolvedMeta.releaseHistory.map((r: any) => r.version);
+            if (resolvedMeta.appVersion !== newTag2 ||
+                JSON.stringify(actualVersions) !== JSON.stringify(expectedVersions)) {
+                fail103(`[FAIL] Test 103 Failed: resolveReleaseMetadata versions=${JSON.stringify(actualVersions)}, expected=${JSON.stringify(expectedVersions)}`);
+            }
+            if (!resolvedMeta.releaseHistory[0].commits.some((c: any) => c.message === "feat: add ui patch with $& $$ $0.00") ||
+                !resolvedMeta.releaseHistory[1].commits.some((c: any) => c.message === "fix(ui): guard arr[0]; prevent crash")) {
+                fail103(`[FAIL] Test 103 Failed: resolveReleaseMetadata failed to preserve verbatim commit subjects: ${JSON.stringify(resolvedMeta.releaseHistory)}`);
+            }
+
+            const extractNotesScriptPath = path103.join(tmpDir, "scripts/extract-release-notes.js");
             const extractedNotes1 = execFileSync(
                 process.execPath,
                 [extractNotesScriptPath, "--tag", newTag],
                 { cwd: tmpDir, encoding: "utf8" }
             );
             if (!extractedNotes1.includes("guard arr[0]; prevent crash")) {
-                fail103(`[FAIL] Test 103 Failed: extract-release-notes.js failed to parse RELEASE_HISTORY containing 'arr[0];':\n${extractedNotes1}`);
+                fail103(`[FAIL] Test 103 Failed: extract-release-notes.js failed to extract ${newTag} containing 'arr[0];':\n${extractedNotes1}`);
+            }
+            const extractedNotes2 = execFileSync(
+                process.execPath,
+                [extractNotesScriptPath, "--tag", newTag2],
+                { cwd: tmpDir, encoding: "utf8" }
+            );
+            if (!extractedNotes2.includes("feat: add ui patch with $& $$ $0.00")) {
+                fail103(`[FAIL] Test 103 Failed: extract-release-notes.js failed to extract ${newTag2} containing '$& $$ $0.00':\n${extractedNotes2}`);
             }
 
             // 5. Verify GitHub Actions workflow YAML validity, contracts, zero script-injection interpolations, and finalize_outputs logic
@@ -5222,6 +5378,8 @@ console.log("Running Test 56...");
                 INPUT_TAG: string;
                 GITHUB_SHA_ENV: string;
                 AUTO_RELEASE_SHA: string;
+                AUTO_RELEASE_TAG: string;
+                MANUAL_RELEASE_TAG: string;
             }): Record<string, string> => {
                 const outFile = path103.join(ghOutDir, `finalize_case_${++finalizeRunIdx}.txt`);
                 fs103.writeFileSync(outFile, "");
@@ -5252,10 +5410,14 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/tags/v2026.09.001",
                 INPUT_TAG: "",
                 GITHUB_SHA_ENV: v202609001Sha,
-                AUTO_RELEASE_SHA: ""
+                AUTO_RELEASE_SHA: "",
+                AUTO_RELEASE_TAG: "",
+                MANUAL_RELEASE_TAG: "v2026.09.001"
             });
-            if (case2Out["should_deploy"] !== "false" || case2Out["deploy_ref"] !== v202609001Sha) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 2 (tag push refs/tags/v2026.09.001) must set should_deploy=false & deploy_ref=${v202609001Sha} to respect github-pages branch policy, got ${JSON.stringify(case2Out)}`);
+            if (case2Out["should_deploy"] !== "false" ||
+                case2Out["deploy_ref"] !== v202609001Sha ||
+                case2Out["release_tag"] !== "v2026.09.001") {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 2 (tag push refs/tags/v2026.09.001) must set should_deploy=false, deploy_ref=${v202609001Sha}, release_tag=v2026.09.001, got ${JSON.stringify(case2Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5263,16 +5425,20 @@ console.log("Running Test 56...");
             runGit(["checkout", "--quiet", "main"]);
             runGit(["push", "--quiet", "origin", "main", "--tags"]);
 
-            // Case 1: push on refs/heads/main with AUTO_RELEASE_SHA
+            // Case 1: push on refs/heads/main with AUTO_RELEASE_SHA & AUTO_RELEASE_TAG
             const case1Out = runFinalizeCase({
                 EVENT_NAME: "push",
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: "",
                 GITHUB_SHA_ENV: parentMainSha,
-                AUTO_RELEASE_SHA: mainSha
+                AUTO_RELEASE_SHA: mainSha,
+                AUTO_RELEASE_TAG: newTag2,
+                MANUAL_RELEASE_TAG: ""
             });
-            if (case1Out["should_deploy"] !== "true" || case1Out["deploy_ref"] !== mainSha) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 1 expected should_deploy=true & deploy_ref=${mainSha}, got ${JSON.stringify(case1Out)}`);
+            if (case1Out["should_deploy"] !== "true" ||
+                case1Out["deploy_ref"] !== mainSha ||
+                case1Out["release_tag"] !== newTag2) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 1 expected should_deploy=true, deploy_ref=${mainSha}, release_tag=${newTag2}, got ${JSON.stringify(case1Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5282,10 +5448,14 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: "",
                 GITHUB_SHA_ENV: mainSha,
-                AUTO_RELEASE_SHA: ""
+                AUTO_RELEASE_SHA: "",
+                AUTO_RELEASE_TAG: "",
+                MANUAL_RELEASE_TAG: newTag2
             });
-            if (case3Out["should_deploy"] !== "true" || case3Out["deploy_ref"] !== mainSha) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 3 expected should_deploy=true & deploy_ref=${mainSha}, got ${JSON.stringify(case3Out)}`);
+            if (case3Out["should_deploy"] !== "true" ||
+                case3Out["deploy_ref"] !== mainSha ||
+                case3Out["release_tag"] !== newTag2) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 3 expected should_deploy=true, deploy_ref=${mainSha}, release_tag=${newTag2}, got ${JSON.stringify(case3Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5295,10 +5465,14 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: latestTagAtOriginMain,
                 GITHUB_SHA_ENV: mainSha,
-                AUTO_RELEASE_SHA: ""
+                AUTO_RELEASE_SHA: "",
+                AUTO_RELEASE_TAG: "",
+                MANUAL_RELEASE_TAG: latestTagAtOriginMain
             });
-            if (case4Out["should_deploy"] !== "true" || case4Out["deploy_ref"] !== mainSha) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 4 expected should_deploy=true & deploy_ref=${mainSha}, got ${JSON.stringify(case4Out)}`);
+            if (case4Out["should_deploy"] !== "true" ||
+                case4Out["deploy_ref"] !== mainSha ||
+                case4Out["release_tag"] !== latestTagAtOriginMain) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 4 expected should_deploy=true, deploy_ref=${mainSha}, release_tag=${latestTagAtOriginMain}, got ${JSON.stringify(case4Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5309,10 +5483,14 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: "v2026.09.001",
                 GITHUB_SHA_ENV: mainSha,
-                AUTO_RELEASE_SHA: ""
+                AUTO_RELEASE_SHA: "",
+                AUTO_RELEASE_TAG: "",
+                MANUAL_RELEASE_TAG: "v2026.09.001"
             });
-            if (case5Out["should_deploy"] !== "false" || case5Out["deploy_ref"] !== v202609001Sha) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 5 expected should_deploy=false & deploy_ref=${v202609001Sha}, got ${JSON.stringify(case5Out)}`);
+            if (case5Out["should_deploy"] !== "false" ||
+                case5Out["deploy_ref"] !== v202609001Sha ||
+                case5Out["release_tag"] !== "v2026.09.001") {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 5 expected should_deploy=false, deploy_ref=${v202609001Sha}, release_tag=v2026.09.001, got ${JSON.stringify(case5Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5320,28 +5498,133 @@ console.log("Running Test 56...");
                 fail103("[FAIL] Test 103 Failed: One or more workflow validation checks failed");
             }
 
+            // 5.5 Unmerged side-branch tag isolation: unmerged vYYYY.MM.050 must not hijack doc-only skip output or previousTag diff base,
+            // while next code release on main must still advance to vYYYY.MM.051 to avoid tag collision.
+            runGit(["checkout", "--quiet", "main"]);
+            const sideTag = `${newTag2.slice(0, 8)}.050`;
+            const expectedCollisionSafeTag = `${newTag2.slice(0, 8)}.051`;
+            runGit(["checkout", "--quiet", "-b", "side-v2"]);
+            fs103.writeFileSync(path103.join(tmpDir, "src/side_v2.ts"), "export const sideV2 = true;\n");
+            runGit(["add", "src/side_v2.ts"]);
+            runGit(["commit", "-m", "feat(v2): experimental side branch"]);
+            runGit(["tag", "-a", sideTag, "-m", `Release ${sideTag}`]);
+
+            runGit(["checkout", "--quiet", "main"]);
+            fs103.appendFileSync(path103.join(tmpDir, "AGENTS.md"), "\nSide-branch isolation doc check.\n");
+            runGit(["add", "AGENTS.md"]);
+            runGit(["commit", "-m", "docs: update AGENTS.md after side branch tag"]);
+            const docHeadAfterSideSha = runGit(["rev-parse", "HEAD"]);
+
+            const ghOutputFile4 = path103.join(ghOutDir, "github_output_4.txt");
+            fs103.writeFileSync(ghOutputFile4, "");
+            execFileSync(
+                process.execPath,
+                [tmpReleaseScriptPath, "--ci", "--skip-tests", "--no-push"],
+                {
+                    cwd: tmpDir,
+                    env: {
+                        ...process.env,
+                        GITHUB_OUTPUT: ghOutputFile4,
+                        GIT_CONFIG_GLOBAL: "/dev/null"
+                    },
+                    encoding: "utf8"
+                }
+            );
+            const ghOut4 = fs103.readFileSync(ghOutputFile4, "utf8");
+            const outMap4: Record<string, string> = {};
+            for (const line of ghOut4.split(/\r?\n/).filter(Boolean)) {
+                const eqIdx = line.indexOf("=");
+                if (eqIdx > 0) outMap4[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
+            }
+            if (outMap4["skipped"] !== "true" ||
+                outMap4["tag"] !== newTag2 ||
+                outMap4["tag"] === sideTag ||
+                outMap4["release_sha"] !== docHeadAfterSideSha) {
+                fail103(`[FAIL] Test 103 Failed: Unmerged side-branch tag ${sideTag} leaked into doc-only main output: ${JSON.stringify(outMap4)} (expected tag=${newTag2})`);
+            }
+
+            fs103.writeFileSync(path103.join(tmpDir, "src/main_next.ts"), "export const mainNext = 1;\n");
+            runGit(["add", "src/main_next.ts"]);
+            runGit(["commit", "-m", "feat: next main feature"]);
+            const dryRunOut = execFileSync(
+                process.execPath,
+                [tmpReleaseScriptPath, "--dry-run", "--skip-tests"],
+                {
+                    cwd: tmpDir,
+                    env: {
+                        ...process.env,
+                        GIT_CONFIG_GLOBAL: "/dev/null"
+                    },
+                    encoding: "utf8"
+                }
+            );
+            const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            if (!new RegExp(`Target Release Tag:\\s*${escRe(expectedCollisionSafeTag)}\\b`).test(dryRunOut) ||
+                !new RegExp(`Previous Tag:\\s*${escRe(newTag2)}\\b`).test(dryRunOut) ||
+                dryRunOut.includes(`Previous Tag:        ${sideTag}`) ||
+                !dryRunOut.includes("Found 2 commits since previous release.")) {
+                fail103(`[FAIL] Test 103 Failed: Unmerged side-branch dry-run expected Target=${expectedCollisionSafeTag}, Previous=${newTag2}, 2 commits; got:\n${dryRunOut}`);
+            }
+
+            const wfCallIdx = deployYml.indexOf("workflow_call:");
+            const wfDispatchIdx = deployYml.indexOf("workflow_dispatch:");
+            const deployPermsIdx = deployYml.indexOf("permissions:");
+            const jobsIdx = deployYml.indexOf("jobs:");
+            const topLevelBlock = jobsIdx >= 0 ? deployYml.slice(0, jobsIdx) : "";
+            const wfCallBlock = wfCallIdx >= 0 && wfDispatchIdx > wfCallIdx ? deployYml.slice(wfCallIdx, wfDispatchIdx) : "";
+            const wfDispatchBlock = wfDispatchIdx >= 0 && deployPermsIdx > wfDispatchIdx ? deployYml.slice(wfDispatchIdx, deployPermsIdx) : "";
+            const buildJobIdx = deployYml.indexOf("  build:");
+            const deployJobIdx = deployYml.indexOf("  deploy:");
+            const buildJobBlock = buildJobIdx >= 0 && deployJobIdx > buildJobIdx ? deployYml.slice(buildJobIdx, deployJobIdx) : "";
+            const deployJobBlock = deployJobIdx >= 0 ? deployYml.slice(deployJobIdx) : "";
+
             if (!deployYml.includes("workflow_call") ||
                 !deployYml.includes("checkout_ref") ||
+                !wfCallBlock.includes("release_tag:") ||
+                !wfDispatchBlock.includes("release_tag:") ||
                 !deployYml.includes("ref: ${{ inputs.checkout_ref || github.ref }}") ||
+                !deployYml.includes("fetch-depth: 0") ||
+                !buildJobBlock.includes("CRICKET_RELEASE_TAG") ||
+                !buildJobBlock.includes("actions/upload-pages-artifact") ||
+                !deployJobBlock.includes("needs: build") ||
+                !deployJobBlock.includes("github-pages") ||
+                !deployJobBlock.includes("actions/deploy-pages") ||
+                !/^permissions:\s*\r?\n\s+contents:\s*read\b/m.test(topLevelBlock) ||
+                /\bpages:\s*write\b/.test(topLevelBlock) ||
+                /\bid-token:\s*write\b/.test(topLevelBlock) ||
+                !/^\s+permissions:\s*\r?\n\s+contents:\s*read\s*\r?\n\s+pages:\s*read\b/m.test(buildJobBlock) ||
+                /\bpages:\s*write\b/.test(buildJobBlock) ||
+                /\bid-token:\s*write\b/.test(buildJobBlock) ||
+                !/^\s+permissions:\s*\r?\n\s+pages:\s*write\s*\r?\n\s+id-token:\s*write\b/m.test(deployJobBlock) ||
                 /^\s*push\s*:/m.test(deployYml) ||
                 !deployYml.includes("dist/v2") ||
                 !/node-version:\s*['"]?22['"]?/.test(deployYml)) {
-                fail103("[FAIL] Test 103 Failed: deploy.yml missing workflow_call checkout_ref contract, /v2/ mirror, or Node 22");
+                fail103("[FAIL] Test 103 Failed: deploy.yml missing fetch-depth: 0, release_tag inputs, CRICKET_RELEASE_TAG, two-job build->deploy split, or least-privilege job-level permissions");
             }
 
+            const manualResolveIdx = releaseYml.indexOf("id: manual_release");
+            const branchBBuildIdx = releaseYml.indexOf("Build Production Assets");
             if (!/group:\s*['"]?main-release-deploy['"]?/.test(releaseYml) ||
                 !/cancel-in-progress:\s*false/.test(releaseYml) ||
+                !releaseYml.includes("release_tag: ${{ steps.finalize_outputs.outputs.release_tag }}") ||
                 !releaseYml.includes("scripts/release.js") ||
                 !releaseYml.includes("ref: ${{ inputs.tag }}") ||
                 !releaseYml.includes("^v[0-9]{4}\\.[0-9]{2}\\.[0-9]{3}$") ||
                 !releaseYml.includes("origin/main") ||
                 releaseYml.includes("chore(release):") ||
+                manualResolveIdx < 0 ||
+                branchBBuildIdx < 0 ||
+                manualResolveIdx > branchBBuildIdx ||
+                !releaseYml.includes("CRICKET_RELEASE_TAG: ${{ steps.auto_release.outputs.tag }}") ||
+                !releaseYml.includes("CRICKET_RELEASE_TIMESTAMP: ${{ steps.auto_release.outputs.release_timestamp }}") ||
+                !releaseYml.includes("CRICKET_RELEASE_TAG: ${{ steps.manual_release.outputs.tag }}") ||
+                !releaseYml.includes("release_tag: ${{ needs.release.outputs.release_tag }}") ||
                 !/^permissions:\s*\r?\n\s+contents:\s*read/m.test(releaseYml) ||
                 !/fail_on_unmatched_files:\s*true/.test(releaseYml) ||
                 !releaseYml.includes("./.github/workflows/deploy.yml") ||
                 !releaseYml.includes("checkout_ref") ||
                 !/node-version:\s*['"]?22['"]?/.test(releaseYml)) {
-                fail103("[FAIL] Test 103 Failed: release.yml missing concurrency group, least-privilege permissions, inputs.tag checkout, tag regex validation, origin/main deploy check, fail_on_unmatched_files, chained deploy.yml, Node 22, or still skips chore(release): pushes");
+                fail103("[FAIL] Test 103 Failed: release.yml missing release_tag output/handoff, Branch B Resolve-before-Build ordering, CRICKET_RELEASE_TAG/TIMESTAMP envs, or workflow invariants");
             }
 
             if (!/node-version:\s*['"]?22['"]?/.test(ciYml)) {
