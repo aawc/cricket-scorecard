@@ -628,22 +628,36 @@
                                     </div>
                                 </div>
 
-                                <div class="mb-3 text-start">
-                                    <label class="cric-form-label" for="spectator-url-input">📢 Spectator Link (Share with Viewers & Players):</label>
+                                <div id="spectator-link-section" class="mb-3 text-start">
+                                    <label class="cric-form-label d-flex align-items-center justify-content-between gap-2" for="spectator-url-input"><span>📢 Spectator View Link</span><span class="live-status-pill safe">[PUBLIC / READ-ONLY]</span></label>
                                     <div class="cric-input-copy-wrap">
                                         <input type="text" id="spectator-url-input" class="cric-copy-field" readonly>
                                         <button class="btn-cric-copy" type="button" id="copy-spectator-url-btn">📋 Copy Link</button>
                                     </div>
-                                    <span class="cric-form-hint">Anyone with this link gets read-only live scoreboard access.</span>
+                                    <span class="cric-form-hint">Share this link with players and spectators. Viewers receive read-only live updates without affecting scoring.</span>
                                 </div>
 
-                                <div class="mb-3 text-start">
-                                    <label class="cric-form-label" for="umpire-url-input">🔑 Umpire Link (Private Scoring Access):</label>
-                                    <div class="cric-input-copy-wrap">
-                                        <input type="text" id="umpire-url-input" class="cric-copy-field" readonly>
-                                        <button class="btn-cric-copy secondary" type="button" id="copy-umpire-url-btn">📋 Copy Link</button>
+                                <div id="umpire-link-section" class="live-umpire-gate mb-3 text-start">
+                                    <div class="live-umpire-header">
+                                        <span>🔑 Umpire Control Link</span>
+                                        <span id="umpire-link-status-badge" class="live-status-pill warn">[HIDDEN]</span>
                                     </div>
-                                    <span class="cric-form-hint">Private scorer key. Resume scoring from any device.</span>
+                                    <div id="umpire-link-warning" class="live-umpire-warning" role="note">
+                                        <strong>[WARN] Exclusive Scoring Control</strong>
+                                        <p class="mb-0">Do not share the umpire link publicly. Anyone who opens this link takes over active scoring control for the live match, and your current device will be demoted to read-only Spectator Mode. The most recent person to open the umpire link holds exclusive control.</p>
+                                    </div>
+                                    <label class="live-ack-label" for="umpire-link-ack-checkbox">
+                                        <input type="checkbox" id="umpire-link-ack-checkbox" class="cric-checkbox" aria-controls="umpire-url-container" aria-expanded="false">
+                                        <span>I understand that sharing the umpire link forfeits exclusive scoring control and transfers live control to whoever opens it most recently.</span>
+                                    </label>
+                                    <div id="umpire-url-container" class="live-umpire-url-wrap d-none" aria-hidden="true">
+                                        <label class="cric-form-label" for="umpire-url-input">Private Umpire Link (Keep Confidential):</label>
+                                        <div class="cric-input-copy-wrap">
+                                            <input type="text" id="umpire-url-input" class="cric-copy-field" readonly>
+                                            <button class="btn-cric-copy secondary" type="button" id="copy-umpire-url-btn" disabled>📋 Copy Link</button>
+                                        </div>
+                                        <span class="cric-form-hint">Private scorer credential. Use only to resume scoring on your own device or hand off scoring to another umpire.</span>
+                                    </div>
                                 </div>
 
                                 <div id="live-modal-toast" class="cric-toast-alert d-none" role="alert">

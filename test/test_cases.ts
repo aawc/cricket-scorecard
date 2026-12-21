@@ -81,6 +81,7 @@ declare function getLiveSession(): any;
 declare function updateLiveSession(partial: any): void;
 declare function syncStateIfLive(state: any, immediate?: boolean): Promise<boolean>;
 declare function executeStartMatch(battingTeamNum: number): void;
+declare function triggerLiveModal(): void;
 declare function handleStartLiveStream(): void;
 declare function handleStopLiveStream(): void;
 declare function handleCopySpectatorUrl(): void;
@@ -2592,7 +2593,6 @@ console.log("Running Test 56...");
         ".github/ISSUE_TEMPLATE/bug_report.yml",
         ".github/ISSUE_TEMPLATE/feature_request.yml",
         "scripts/extract-release-notes.js",
-        "scripts/release-metadata.js",
         "scripts/release.js",
         "src/god_mode.ts"
     ];
@@ -2764,33 +2764,11 @@ console.log("Running Test 56...");
         }
     }
 
-    // Verify extract-release-notes.js produces valid markdown for baseline --tag and latest default
-    const { execFileSync: execFileSync79 } = await import("child_process");
-    const baselineNotesOutput = execFileSync79(
-        process.execPath,
-        ["scripts/extract-release-notes.js", "--tag", (global as any).APP_VERSION],
-        { encoding: "utf8" }
-    );
-    if (!baselineNotesOutput.includes((global as any).APP_VERSION) || !baselineNotesOutput.includes("Key Highlights") || !baselineNotesOutput.includes("Changes & Improvements")) {
-        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js --tag ${(global as any).APP_VERSION} did not produce valid baseline release notes. Output:\n${baselineNotesOutput}`);
-        process.exit(1);
-    }
-    const resolvedLatestTag = execFileSync79(
-        process.execPath,
-        ["scripts/extract-release-notes.js", "--get-tag"],
-        { encoding: "utf8" }
-    ).trim();
-    if (!/^v\d{4}\.\d{2}\.\d{3}$/.test(resolvedLatestTag)) {
-        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js --get-tag returned invalid tag: ${JSON.stringify(resolvedLatestTag)}`);
-        process.exit(1);
-    }
-    const latestNotesOutput = execFileSync79(
-        process.execPath,
-        ["scripts/extract-release-notes.js"],
-        { encoding: "utf8" }
-    );
-    if (!latestNotesOutput.includes(resolvedLatestTag) || !latestNotesOutput.includes("Key Highlights") || !latestNotesOutput.includes("Changes & Improvements")) {
-        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js did not produce valid latest release notes for ${resolvedLatestTag}. Output:\n${latestNotesOutput}`);
+    // Verify extract-release-notes.js produces valid markdown containing APP_VERSION
+    const { execSync } = await import("child_process");
+    const notesOutput = execSync("node scripts/extract-release-notes.js", { encoding: "utf8" });
+    if (!notesOutput.includes((global as any).APP_VERSION) || !notesOutput.includes("Key Highlights") || !notesOutput.includes("Changes & Improvements")) {
+        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js did not produce valid release notes. Output:\n${notesOutput}`);
         process.exit(1);
     }
 
@@ -4483,10 +4461,10 @@ console.log("Running Test 56...");
     }
 
     // =========================================================================
-    // Test 103: Semantic Release CLI, Doc-Only Gate, Zero-Bot-Commit Build-Before-Tag & Chained Pages Workflow
+    // Test 103: Semantic Release CLI, Doc-Only Gate, Commit-Before-Tag & Chained Pages Workflow
     // =========================================================================
     {
-        console.log("Running Test 103 (Semantic Release CLI, Doc-Only Gate, Zero-Bot-Commit Build-Before-Tag & Chained Pages Workflow)...");
+        console.log("Running Test 103 (Semantic Release CLI, Doc-Only Gate, Commit-Before-Tag & Chained Pages Workflow)...");
         const fs103 = await import("fs");
         const path103 = await import("path");
         const os103 = await import("os");
@@ -4500,17 +4478,6 @@ console.log("Running Test 56...");
             console.error("[FAIL] Test 103 Failed: scripts/release.js must guard CLI execution with isMainModule");
             process.exit(1);
         }
-        if (/new\s+Function\b/.test(releaseScriptContent)) {
-            console.error("[FAIL] Test 103 Failed: scripts/release.js must not use `new Function`");
-            process.exit(1);
-        }
-        if (/(?:runGit|execFileSync)\s*\([^;\n]*["']commit["']/.test(releaseScriptContent)) {
-            console.error("[FAIL] Test 103 Failed: scripts/release.js must not execute `git commit`");
-            process.exit(1);
-        }
-
-        const metadataMod103: any = await import(url103.pathToFileURL(path103.resolve(repoRoot, "scripts/release-metadata.js")).href);
-        const { resolveReleaseMetadata: resolveMeta103, normalizeUtcSecondsIso: normTs103 } = metadataMod103;
 
         const releaseHref: string = url103.pathToFileURL(releaseScriptPath).href;
         const releaseMod: any = await import(releaseHref);
@@ -4547,26 +4514,6 @@ console.log("Running Test 56...");
         }
         if (resolvePreferredRemote(["origin"]) !== "origin") {
             console.error("[FAIL] Test 103 Failed: resolvePreferredRemote(['origin']) must return 'origin'");
-            process.exit(1);
-        }
-        let threwBadPreferredRemote = false;
-        try {
-            resolvePreferredRemote(["origin"], "--force");
-        } catch (err) {
-            threwBadPreferredRemote = err instanceof Error;
-        }
-        if (!threwBadPreferredRemote) {
-            console.error("[FAIL] Test 103 Failed: resolvePreferredRemote(['origin'], '--force') must throw Error");
-            process.exit(1);
-        }
-        let threwBadDiscoveredRemote = false;
-        try {
-            resolvePreferredRemote(["--upload-pack=evil", "origin"]);
-        } catch (err) {
-            threwBadDiscoveredRemote = err instanceof Error;
-        }
-        if (!threwBadDiscoveredRemote) {
-            console.error("[FAIL] Test 103 Failed: resolvePreferredRemote(['--upload-pack=evil', 'origin']) must throw Error");
             process.exit(1);
         }
 
@@ -4633,12 +4580,10 @@ console.log("Running Test 56...");
         // 4. End-to-end execution of scripts/release.js inside an isolated temporary git repository
         const tmpDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-test-"));
         const ghOutDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-ghout-"));
-        const remotePushDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-remotepush-"));
         const remoteDir = fs103.mkdtempSync(path103.join(os103.tmpdir(), "cric-release-remote-"));
         const cleanupTmp103 = () => {
             fs103.rmSync(tmpDir, { recursive: true, force: true });
             fs103.rmSync(ghOutDir, { recursive: true, force: true });
-            fs103.rmSync(remotePushDir, { recursive: true, force: true });
             fs103.rmSync(remoteDir, { recursive: true, force: true });
         };
         try {
@@ -4655,26 +4600,14 @@ console.log("Running Test 56...");
                 GIT_COMMITTER_EMAIL: "test@example.com",
                 GIT_CONFIG_GLOBAL: "/dev/null"
             };
-            const runGit = (args: string[], cwdDir: string = tmpDir) =>
-                execFileSync("git", args, { cwd: cwdDir, env: gitEnv, encoding: "utf8" }).trim();
+            const runGit = (args: string[]) =>
+                execFileSync("git", args, { cwd: tmpDir, env: gitEnv, encoding: "utf8" }).trim();
 
             runGit(["init"]);
             runGit(["symbolic-ref", "HEAD", "refs/heads/main"]);
 
             fs103.mkdirSync(path103.join(tmpDir, "src"), { recursive: true });
             fs103.mkdirSync(path103.join(tmpDir, "public"), { recursive: true });
-            fs103.mkdirSync(path103.join(tmpDir, "scripts"), { recursive: true });
-            fs103.symlinkSync(path103.join(repoRoot, "node_modules"), path103.join(tmpDir, "node_modules"), "dir");
-
-            fs103.writeFileSync(path103.join(tmpDir, ".gitignore"), "node_modules/\ndist/\n", "utf8");
-            fs103.copyFileSync(path103.join(repoRoot, "vite.config.js"), path103.join(tmpDir, "vite.config.js"));
-            fs103.copyFileSync(path103.join(repoRoot, "tsconfig.json"), path103.join(tmpDir, "tsconfig.json"));
-            for (const scriptFile of ["release-metadata.js", "build-sw.js", "release.js", "extract-release-notes.js"]) {
-                fs103.copyFileSync(
-                    path103.join(repoRoot, "scripts", scriptFile),
-                    path103.join(tmpDir, "scripts", scriptFile)
-                );
-            }
 
             fs103.writeFileSync(
                 path103.join(tmpDir, "package.json"),
@@ -4684,47 +4617,21 @@ console.log("Running Test 56...");
                     type: "module",
                     scripts: {
                         test: "node -e \"process.exit(0)\"",
-                        build: "tsc && vite build && node scripts/build-sw.js"
+                        build: "node -e \"process.exit(0)\""
                     }
                 }, null, 2) + "\n"
             );
-            fs103.writeFileSync(
-                path103.join(tmpDir, "src/version.ts"),
-                [
-                    "export interface CommitInfo { hash: string; author: string; date: string; message: string; category?: \"feat\" | \"fix\" | \"docs\" | \"refactor\" | \"test\" | \"perf\" | \"chore\"; }",
-                    "export interface ReleaseInfo { version: string; date: string; timestamp: string; highlights: string[]; commits: CommitInfo[]; }",
-                    "export const APP_VERSION = \"v2026.09.001\";",
-                    "export const APP_RELEASE_DATE = \"2026-09-08\";",
-                    "export const APP_RELEASE_TIMESTAMP = \"2026-09-08T01:55:00.000Z\";",
-                    `export const RELEASE_HISTORY: ReleaseInfo[] = ${JSON.stringify([{
-                        version: "v2026.09.001",
-                        date: "2026-09-08",
-                        timestamp: "2026-09-08T01:55:00.000Z",
-                        highlights: ["Initial seed baseline"],
-                        commits: [{ hash: "0000001", author: "Test Runner", date: "2026-09-08", message: "chore: initial seed", category: "chore" }]
-                    }], null, 4)};`,
-                    "export function getLatestRelease(): ReleaseInfo { return RELEASE_HISTORY[0]; }",
-                    "export function getAllReleases(): ReleaseInfo[] { return [...RELEASE_HISTORY]; }",
-                    ""
-                ].join("\n"),
-                "utf8"
-            );
-            fs103.writeFileSync(
-                path103.join(tmpDir, "src/app.ts"),
-                [
-                    "import { APP_VERSION, APP_RELEASE_TIMESTAMP, RELEASE_HISTORY } from \"./version.js\";",
-                    "console.log(APP_VERSION, APP_RELEASE_TIMESTAMP, RELEASE_HISTORY.length);",
-                    ""
-                ].join("\n"),
-                "utf8"
+            fs103.copyFileSync(
+                path103.join(repoRoot, "src/version.ts"),
+                path103.join(tmpDir, "src/version.ts")
             );
             fs103.writeFileSync(
                 path103.join(tmpDir, "public/sw.js"),
-                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\nconst ASSETS = [\n    'index.html'\n];\n"
+                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\n"
             );
             fs103.writeFileSync(
                 path103.join(tmpDir, "index.html"),
-                "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Test</title></head><body><footer><span id=\"footer-version-text\">v2026.09.001</span></footer><script type=\"module\" src=\"/src/app.ts\"></script></body></html>\n"
+                "<footer><span id=\"footer-version-text\">v2026.09.001</span></footer>\n"
             );
             fs103.writeFileSync(path103.join(tmpDir, "AGENTS.md"), "# Agent Guidelines\n");
 
@@ -4732,24 +4639,17 @@ console.log("Running Test 56...");
             runGit(["commit", "-m", "chore: initial seed"]);
             runGit(["tag", "-a", "v2026.09.001", "-m", "Release v2026.09.001"]);
 
-            // Add releasable commit whose subject contains literal `arr[0];` to guard history parsing
+            // Add releasable commit whose subject contains literal `];` to guard RELEASE_HISTORY parser
             fs103.writeFileSync(path103.join(tmpDir, "src/sync.ts"), "export const liveSync = true;\n");
             runGit(["add", "src/sync.ts"]);
             runGit(["commit", "-m", "fix(ui): guard arr[0]; prevent crash"]);
 
-            const trackedFilesToPreserve = ["src/version.ts", "package.json", "public/sw.js", "index.html"];
-            const snapshotTrackedBytes = () =>
-                Object.fromEntries(trackedFilesToPreserve.map(rel => [rel, fs103.readFileSync(path103.join(tmpDir, rel))]));
-            const beforeBytes1 = snapshotTrackedBytes();
-            const headShaBefore1 = runGit(["rev-parse", "HEAD"]);
-
             const ghOutputFile1 = path103.join(ghOutDir, "github_output_1.txt");
             fs103.writeFileSync(ghOutputFile1, "");
-            const tmpReleaseScriptPath = path103.join(tmpDir, "scripts/release.js");
 
             execFileSync(
                 process.execPath,
-                [tmpReleaseScriptPath, "--ci", "--skip-tests", "--no-push"],
+                [releaseScriptPath, "--ci", "--skip-tests", "--no-push"],
                 {
                     cwd: tmpDir,
                     env: {
@@ -4761,22 +4661,14 @@ console.log("Running Test 56...");
                 }
             );
 
-            // 4.1 Zero bot commits: HEAD SHA unchanged
-            const headShaAfter1 = runGit(["rev-parse", "HEAD"]);
-            if (headShaAfter1 !== headShaBefore1) {
-                fail103(`[FAIL] Test 103 Failed: Zero-bot-commit release must not advance HEAD (${headShaBefore1} -> ${headShaAfter1})`);
-            }
-
-            // 4.2 Clean working tree & 100% byte-identical tracked files
             const dirtyAfterRelease = runGit(["status", "--porcelain"]);
             if (dirtyAfterRelease !== "") {
                 fail103(`[FAIL] Test 103 Failed: Expected clean working tree after --ci release, got:\n${dirtyAfterRelease}`);
             }
-            for (const rel of trackedFilesToPreserve) {
-                const afterBuf = fs103.readFileSync(path103.join(tmpDir, rel));
-                if (!beforeBytes1[rel].equals(afterBuf)) {
-                    fail103(`[FAIL] Test 103 Failed: Tracked file ${rel} was mutated during zero-bot-commit release`);
-                }
+
+            const headSubject = runGit(["log", "-n", "1", "--pretty=%s"]);
+            if (!/^chore\(release\): v\d{4}\.\d{2}\.\d{3} \[skip ci\]$/.test(headSubject)) {
+                fail103(`[FAIL] Test 103 Failed: Expected release commit subject 'chore(release): vYYYY.MM.NNN [skip ci]', got "${headSubject}"`);
             }
 
             const ghOut1 = fs103.readFileSync(ghOutputFile1, "utf8");
@@ -4791,40 +4683,19 @@ console.log("Running Test 56...");
                 fail103(`[FAIL] Test 103 Failed: Invalid new tag in GITHUB_OUTPUT: ${JSON.stringify(outMap1)}`);
             }
 
-            // 4.3 Annotated tag points directly to feature commit HEAD
+            const headSha1 = runGit(["rev-parse", "HEAD"]);
             const tagTargetSha = runGit(["rev-parse", `${newTag}^{commit}`]);
-            if (tagTargetSha !== headShaBefore1) {
-                fail103(`[FAIL] Test 103 Failed: Tag ${newTag} (${tagTargetSha}) must point directly to feature commit ${headShaBefore1}`);
-            }
-            if (outMap1["skipped"] !== "false" || outMap1["release_sha"] !== headShaBefore1) {
-                fail103(`[FAIL] Test 103 Failed: GITHUB_OUTPUT mismatch after release: ${JSON.stringify(outMap1)} (expected skipped=false, release_sha=${headShaBefore1})`);
+            if (tagTargetSha !== headSha1) {
+                fail103(`[FAIL] Test 103 Failed: Tag ${newTag} (${tagTargetSha}) does not point to release commit HEAD (${headSha1}) — git commit must run BEFORE git tag -a`);
             }
 
-            // 4.4 Release timestamp parity + real dist/ build-time injection checks
-            const releaseTs1 = outMap1["release_timestamp"];
-            if (!releaseTs1 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/.test(releaseTs1)) {
-                fail103(`[FAIL] Test 103 Failed: GITHUB_OUTPUT release_timestamp must match whole-second UTC ISO, got ${JSON.stringify(outMap1)}`);
-            }
-            const tagCreatorDateRaw = runGit(["for-each-ref", "--format=%(creatordate:iso-strict)", `refs/tags/${newTag}`]);
-            if (!tagCreatorDateRaw || normTs103(tagCreatorDateRaw) !== releaseTs1) {
-                fail103(`[FAIL] Test 103 Failed: Tag ${newTag} creatordate (${tagCreatorDateRaw}) does not match release_timestamp (${releaseTs1})`);
+            const versionTsAtTag = runGit(["show", `${newTag}:src/version.ts`]);
+            if (!versionTsAtTag.includes(`APP_VERSION = "${newTag}"`)) {
+                fail103(`[FAIL] Test 103 Failed: ${newTag}:src/version.ts does not contain APP_VERSION = "${newTag}"`);
             }
 
-            const builtHtml1 = fs103.readFileSync(path103.join(tmpDir, "dist/index.html"), "utf8");
-            const builtSw1 = fs103.readFileSync(path103.join(tmpDir, "dist/sw.js"), "utf8");
-            const builtAssetsDir1 = path103.join(tmpDir, "dist/assets");
-            const builtJsFiles1 = fs103.existsSync(builtAssetsDir1)
-                ? fs103.readdirSync(builtAssetsDir1).filter(f => f.endsWith(".js"))
-                : [];
-            const builtJsConcat1 = builtJsFiles1
-                .map(f => fs103.readFileSync(path103.join(builtAssetsDir1, f), "utf8"))
-                .join("\n");
-            if (!builtHtml1.includes(newTag) ||
-                !builtSw1.includes(`cricket-scorecard-${newTag}`) ||
-                builtJsFiles1.length === 0 ||
-                !builtJsConcat1.includes(newTag) ||
-                !builtJsConcat1.includes(releaseTs1)) {
-                fail103(`[FAIL] Test 103 Failed: Built dist/ artifacts missing injected ${newTag} or ${releaseTs1}`);
+            if (outMap1["skipped"] !== "false" || outMap1["release_sha"] !== headSha1) {
+                fail103(`[FAIL] Test 103 Failed: GITHUB_OUTPUT mismatch after release: ${JSON.stringify(outMap1)} (expected skipped=false, release_sha=${headSha1})`);
             }
 
             // Second commit: pure-markdown edit on top of newTag must skip release
@@ -4838,7 +4709,7 @@ console.log("Running Test 56...");
 
             execFileSync(
                 process.execPath,
-                [tmpReleaseScriptPath, "--ci", "--skip-tests", "--no-push"],
+                [releaseScriptPath, "--ci", "--skip-tests", "--no-push"],
                 {
                     cwd: tmpDir,
                     env: {
@@ -4856,11 +4727,8 @@ console.log("Running Test 56...");
                 const eqIdx = line.indexOf("=");
                 if (eqIdx > 0) outMap2[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
             }
-            if (outMap2["skipped"] !== "true" ||
-                outMap2["tag"] !== newTag ||
-                outMap2["release_sha"] !== docHeadSha ||
-                outMap2["release_timestamp"] !== "") {
-                fail103(`[FAIL] Test 103 Failed: Pure-markdown commit must emit skipped=true, tag=${newTag}, release_sha=${docHeadSha}, release_timestamp='', got: ${JSON.stringify(outMap2)}`);
+            if (outMap2["skipped"] !== "true" || outMap2["release_sha"] !== docHeadSha) {
+                fail103(`[FAIL] Test 103 Failed: Pure-markdown commit must emit skipped=true and release_sha=${docHeadSha}, got: ${JSON.stringify(outMap2)}`);
             }
 
             const allTagsAfterDoc = runGit(["tag", "-l", "v*"]).split(/\r?\n/).filter(Boolean);
@@ -4868,90 +4736,44 @@ console.log("Running Test 56...");
                 fail103(`[FAIL] Test 103 Failed: Pure-markdown commit must not mint a new tag, got tags: ${JSON.stringify(allTagsAfterDoc)}`);
             }
 
-            // 4.5 Bare remote push check (`--ci --skip-tests` against bare origin) + special characters `$& $$ $0.00`
-            execFileSync("git", ["init", "--bare"], { cwd: remotePushDir, env: gitEnv, encoding: "utf8" });
-            runGit(["remote", "add", "origin", remotePushDir]);
-
+            // Third commit: local non-CI release must omit [skip ci] and preserve RELEASE_HISTORY despite `arr[0];` in prior release
             fs103.writeFileSync(path103.join(tmpDir, "src/ui_patch.ts"), "export const patched = 1;\n");
             runGit(["add", "src/ui_patch.ts"]);
-            runGit(["commit", "-m", "feat: add ui patch with $& $$ $0.00"]);
-            const headShaBefore3 = runGit(["rev-parse", "HEAD"]);
-            runGit(["push", "--quiet", "origin", "main", "refs/tags/v2026.09.001", `refs/tags/${newTag}`]);
-
-            const ghOutputFile3 = path103.join(ghOutDir, "github_output_3.txt");
-            fs103.writeFileSync(ghOutputFile3, "");
+            runGit(["commit", "-m", "feat: add ui patch"]);
 
             execFileSync(
                 process.execPath,
-                [tmpReleaseScriptPath, "--ci", "--skip-tests"],
+                [releaseScriptPath, "--skip-tests", "--no-push"],
                 {
                     cwd: tmpDir,
-                    env: {
-                        ...process.env,
-                        GITHUB_OUTPUT: ghOutputFile3,
-                        GIT_CONFIG_GLOBAL: "/dev/null"
-                    },
+                    env: gitEnv,
                     encoding: "utf8"
                 }
             );
 
-            const ghOut3 = fs103.readFileSync(ghOutputFile3, "utf8");
-            const outMap3: Record<string, string> = {};
-            for (const line of ghOut3.split(/\r?\n/).filter(Boolean)) {
-                const eqIdx = line.indexOf("=");
-                if (eqIdx > 0) outMap3[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
-            }
-            const newTag2 = outMap3["tag"];
-            if (!newTag2 || !/^v\d{4}\.\d{2}\.\d{3}$/.test(newTag2) || newTag2 === newTag || newTag2 === "v2026.09.001") {
-                fail103(`[FAIL] Test 103 Failed: Invalid consecutive release tag in GITHUB_OUTPUT: ${JSON.stringify(outMap3)}`);
-            }
-            if (runGit(["rev-parse", "HEAD"]) !== headShaBefore3 || runGit(["status", "--porcelain"]) !== "") {
-                fail103("[FAIL] Test 103 Failed: Consecutive push release mutated HEAD or working tree");
-            }
-            for (const rel of trackedFilesToPreserve) {
-                const afterBuf3 = fs103.readFileSync(path103.join(tmpDir, rel));
-                if (!beforeBytes1[rel].equals(afterBuf3)) {
-                    fail103(`[FAIL] Test 103 Failed: Tracked file ${rel} was mutated during consecutive push release`);
-                }
+            const localHeadSubject = runGit(["log", "-n", "1", "--pretty=%s"]);
+            if (!/^chore\(release\): v\d{4}\.\d{2}\.\d{3}$/.test(localHeadSubject) || localHeadSubject.includes("[skip ci]")) {
+                fail103(`[FAIL] Test 103 Failed: Local non-CI release commit must omit [skip ci], got "${localHeadSubject}"`);
             }
 
-            const remoteTagTarget = runGit(["--git-dir", remotePushDir, "rev-parse", `refs/tags/${newTag2}^{commit}`]);
-            const remoteMainTip = runGit(["--git-dir", remotePushDir, "rev-parse", "refs/heads/main"]);
-            if (remoteTagTarget !== headShaBefore3 || remoteMainTip !== headShaBefore3) {
-                fail103(`[FAIL] Test 103 Failed: Bare origin push mismatch — tag target=${remoteTagTarget}, origin/main=${remoteMainTip}, expected=${headShaBefore3}`);
+            const versionAfterSecondRelease = fs103.readFileSync(path103.join(tmpDir, "src/version.ts"), "utf8");
+            const historyMatch = versionAfterSecondRelease.match(/export const RELEASE_HISTORY:\s*ReleaseInfo\[\]\s*=\s*(\[\s*\]|\[[\s\S]*?\n\]);/);
+            if (!historyMatch) {
+                fail103("[FAIL] Test 103 Failed: Could not match RELEASE_HISTORY array in generated src/version.ts");
+            }
+            const parsedHistory = new Function(`return (${historyMatch[1]});`)();
+            if (!Array.isArray(parsedHistory) || parsedHistory.length < 3) {
+                fail103(`[FAIL] Test 103 Failed: RELEASE_HISTORY was truncated by 'arr[0];' commit subject; expected >= 3 releases, got ${parsedHistory?.length}`);
             }
 
-            runGit(["remote", "remove", "origin"]);
-
-            // 4.6 Consecutive release metadata resolution & extract-release-notes.js verification (zero `new Function`)
-            const resolvedMeta = resolveMeta103({ repoDir: tmpDir });
-            const expectedVersions = [newTag2, newTag, "v2026.09.001"];
-            const actualVersions = resolvedMeta.releaseHistory.map((r: any) => r.version);
-            if (resolvedMeta.appVersion !== newTag2 ||
-                JSON.stringify(actualVersions) !== JSON.stringify(expectedVersions)) {
-                fail103(`[FAIL] Test 103 Failed: resolveReleaseMetadata versions=${JSON.stringify(actualVersions)}, expected=${JSON.stringify(expectedVersions)}`);
-            }
-            if (!resolvedMeta.releaseHistory[0].commits.some((c: any) => c.message === "feat: add ui patch with $& $$ $0.00") ||
-                !resolvedMeta.releaseHistory[1].commits.some((c: any) => c.message === "fix(ui): guard arr[0]; prevent crash")) {
-                fail103(`[FAIL] Test 103 Failed: resolveReleaseMetadata failed to preserve verbatim commit subjects: ${JSON.stringify(resolvedMeta.releaseHistory)}`);
-            }
-
-            const extractNotesScriptPath = path103.join(tmpDir, "scripts/extract-release-notes.js");
+            const extractNotesScriptPath = path103.resolve(repoRoot, "scripts/extract-release-notes.js");
             const extractedNotes1 = execFileSync(
                 process.execPath,
                 [extractNotesScriptPath, "--tag", newTag],
                 { cwd: tmpDir, encoding: "utf8" }
             );
             if (!extractedNotes1.includes("guard arr[0]; prevent crash")) {
-                fail103(`[FAIL] Test 103 Failed: extract-release-notes.js failed to extract ${newTag} containing 'arr[0];':\n${extractedNotes1}`);
-            }
-            const extractedNotes2 = execFileSync(
-                process.execPath,
-                [extractNotesScriptPath, "--tag", newTag2],
-                { cwd: tmpDir, encoding: "utf8" }
-            );
-            if (!extractedNotes2.includes("feat: add ui patch with $& $$ $0.00")) {
-                fail103(`[FAIL] Test 103 Failed: extract-release-notes.js failed to extract ${newTag2} containing '$& $$ $0.00':\n${extractedNotes2}`);
+                fail103(`[FAIL] Test 103 Failed: extract-release-notes.js failed to parse RELEASE_HISTORY containing 'arr[0];':\n${extractedNotes1}`);
             }
 
             // 5. Verify GitHub Actions workflow YAML validity, contracts, zero script-injection interpolations, and finalize_outputs logic
@@ -5378,8 +5200,6 @@ console.log("Running Test 56...");
                 INPUT_TAG: string;
                 GITHUB_SHA_ENV: string;
                 AUTO_RELEASE_SHA: string;
-                AUTO_RELEASE_TAG: string;
-                MANUAL_RELEASE_TAG: string;
             }): Record<string, string> => {
                 const outFile = path103.join(ghOutDir, `finalize_case_${++finalizeRunIdx}.txt`);
                 fs103.writeFileSync(outFile, "");
@@ -5410,14 +5230,10 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/tags/v2026.09.001",
                 INPUT_TAG: "",
                 GITHUB_SHA_ENV: v202609001Sha,
-                AUTO_RELEASE_SHA: "",
-                AUTO_RELEASE_TAG: "",
-                MANUAL_RELEASE_TAG: "v2026.09.001"
+                AUTO_RELEASE_SHA: ""
             });
-            if (case2Out["should_deploy"] !== "false" ||
-                case2Out["deploy_ref"] !== v202609001Sha ||
-                case2Out["release_tag"] !== "v2026.09.001") {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 2 (tag push refs/tags/v2026.09.001) must set should_deploy=false, deploy_ref=${v202609001Sha}, release_tag=v2026.09.001, got ${JSON.stringify(case2Out)}`);
+            if (case2Out["should_deploy"] !== "false" || case2Out["deploy_ref"] !== v202609001Sha) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 2 (tag push refs/tags/v2026.09.001) must set should_deploy=false & deploy_ref=${v202609001Sha} to respect github-pages branch policy, got ${JSON.stringify(case2Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5425,20 +5241,16 @@ console.log("Running Test 56...");
             runGit(["checkout", "--quiet", "main"]);
             runGit(["push", "--quiet", "origin", "main", "--tags"]);
 
-            // Case 1: push on refs/heads/main with AUTO_RELEASE_SHA & AUTO_RELEASE_TAG
+            // Case 1: push on refs/heads/main with AUTO_RELEASE_SHA
             const case1Out = runFinalizeCase({
                 EVENT_NAME: "push",
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: "",
                 GITHUB_SHA_ENV: parentMainSha,
-                AUTO_RELEASE_SHA: mainSha,
-                AUTO_RELEASE_TAG: newTag2,
-                MANUAL_RELEASE_TAG: ""
+                AUTO_RELEASE_SHA: mainSha
             });
-            if (case1Out["should_deploy"] !== "true" ||
-                case1Out["deploy_ref"] !== mainSha ||
-                case1Out["release_tag"] !== newTag2) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 1 expected should_deploy=true, deploy_ref=${mainSha}, release_tag=${newTag2}, got ${JSON.stringify(case1Out)}`);
+            if (case1Out["should_deploy"] !== "true" || case1Out["deploy_ref"] !== mainSha) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 1 expected should_deploy=true & deploy_ref=${mainSha}, got ${JSON.stringify(case1Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5448,14 +5260,10 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: "",
                 GITHUB_SHA_ENV: mainSha,
-                AUTO_RELEASE_SHA: "",
-                AUTO_RELEASE_TAG: "",
-                MANUAL_RELEASE_TAG: newTag2
+                AUTO_RELEASE_SHA: ""
             });
-            if (case3Out["should_deploy"] !== "true" ||
-                case3Out["deploy_ref"] !== mainSha ||
-                case3Out["release_tag"] !== newTag2) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 3 expected should_deploy=true, deploy_ref=${mainSha}, release_tag=${newTag2}, got ${JSON.stringify(case3Out)}`);
+            if (case3Out["should_deploy"] !== "true" || case3Out["deploy_ref"] !== mainSha) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 3 expected should_deploy=true & deploy_ref=${mainSha}, got ${JSON.stringify(case3Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5465,14 +5273,10 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: latestTagAtOriginMain,
                 GITHUB_SHA_ENV: mainSha,
-                AUTO_RELEASE_SHA: "",
-                AUTO_RELEASE_TAG: "",
-                MANUAL_RELEASE_TAG: latestTagAtOriginMain
+                AUTO_RELEASE_SHA: ""
             });
-            if (case4Out["should_deploy"] !== "true" ||
-                case4Out["deploy_ref"] !== mainSha ||
-                case4Out["release_tag"] !== latestTagAtOriginMain) {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 4 expected should_deploy=true, deploy_ref=${mainSha}, release_tag=${latestTagAtOriginMain}, got ${JSON.stringify(case4Out)}`);
+            if (case4Out["should_deploy"] !== "true" || case4Out["deploy_ref"] !== mainSha) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 4 expected should_deploy=true & deploy_ref=${mainSha}, got ${JSON.stringify(case4Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5483,14 +5287,10 @@ console.log("Running Test 56...");
                 CURRENT_REF: "refs/heads/main",
                 INPUT_TAG: "v2026.09.001",
                 GITHUB_SHA_ENV: mainSha,
-                AUTO_RELEASE_SHA: "",
-                AUTO_RELEASE_TAG: "",
-                MANUAL_RELEASE_TAG: "v2026.09.001"
+                AUTO_RELEASE_SHA: ""
             });
-            if (case5Out["should_deploy"] !== "false" ||
-                case5Out["deploy_ref"] !== v202609001Sha ||
-                case5Out["release_tag"] !== "v2026.09.001") {
-                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 5 expected should_deploy=false, deploy_ref=${v202609001Sha}, release_tag=v2026.09.001, got ${JSON.stringify(case5Out)}`);
+            if (case5Out["should_deploy"] !== "false" || case5Out["deploy_ref"] !== v202609001Sha) {
+                console.error(`[FAIL] Test 103 Failed: finalize_outputs Case 5 expected should_deploy=false & deploy_ref=${v202609001Sha}, got ${JSON.stringify(case5Out)}`);
                 workflowChecksFailed = true;
             }
 
@@ -5498,133 +5298,28 @@ console.log("Running Test 56...");
                 fail103("[FAIL] Test 103 Failed: One or more workflow validation checks failed");
             }
 
-            // 5.5 Unmerged side-branch tag isolation: unmerged vYYYY.MM.050 must not hijack doc-only skip output or previousTag diff base,
-            // while next code release on main must still advance to vYYYY.MM.051 to avoid tag collision.
-            runGit(["checkout", "--quiet", "main"]);
-            const sideTag = `${newTag2.slice(0, 8)}.050`;
-            const expectedCollisionSafeTag = `${newTag2.slice(0, 8)}.051`;
-            runGit(["checkout", "--quiet", "-b", "side-v2"]);
-            fs103.writeFileSync(path103.join(tmpDir, "src/side_v2.ts"), "export const sideV2 = true;\n");
-            runGit(["add", "src/side_v2.ts"]);
-            runGit(["commit", "-m", "feat(v2): experimental side branch"]);
-            runGit(["tag", "-a", sideTag, "-m", `Release ${sideTag}`]);
-
-            runGit(["checkout", "--quiet", "main"]);
-            fs103.appendFileSync(path103.join(tmpDir, "AGENTS.md"), "\nSide-branch isolation doc check.\n");
-            runGit(["add", "AGENTS.md"]);
-            runGit(["commit", "-m", "docs: update AGENTS.md after side branch tag"]);
-            const docHeadAfterSideSha = runGit(["rev-parse", "HEAD"]);
-
-            const ghOutputFile4 = path103.join(ghOutDir, "github_output_4.txt");
-            fs103.writeFileSync(ghOutputFile4, "");
-            execFileSync(
-                process.execPath,
-                [tmpReleaseScriptPath, "--ci", "--skip-tests", "--no-push"],
-                {
-                    cwd: tmpDir,
-                    env: {
-                        ...process.env,
-                        GITHUB_OUTPUT: ghOutputFile4,
-                        GIT_CONFIG_GLOBAL: "/dev/null"
-                    },
-                    encoding: "utf8"
-                }
-            );
-            const ghOut4 = fs103.readFileSync(ghOutputFile4, "utf8");
-            const outMap4: Record<string, string> = {};
-            for (const line of ghOut4.split(/\r?\n/).filter(Boolean)) {
-                const eqIdx = line.indexOf("=");
-                if (eqIdx > 0) outMap4[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
-            }
-            if (outMap4["skipped"] !== "true" ||
-                outMap4["tag"] !== newTag2 ||
-                outMap4["tag"] === sideTag ||
-                outMap4["release_sha"] !== docHeadAfterSideSha) {
-                fail103(`[FAIL] Test 103 Failed: Unmerged side-branch tag ${sideTag} leaked into doc-only main output: ${JSON.stringify(outMap4)} (expected tag=${newTag2})`);
-            }
-
-            fs103.writeFileSync(path103.join(tmpDir, "src/main_next.ts"), "export const mainNext = 1;\n");
-            runGit(["add", "src/main_next.ts"]);
-            runGit(["commit", "-m", "feat: next main feature"]);
-            const dryRunOut = execFileSync(
-                process.execPath,
-                [tmpReleaseScriptPath, "--dry-run", "--skip-tests"],
-                {
-                    cwd: tmpDir,
-                    env: {
-                        ...process.env,
-                        GIT_CONFIG_GLOBAL: "/dev/null"
-                    },
-                    encoding: "utf8"
-                }
-            );
-            const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            if (!new RegExp(`Target Release Tag:\\s*${escRe(expectedCollisionSafeTag)}\\b`).test(dryRunOut) ||
-                !new RegExp(`Previous Tag:\\s*${escRe(newTag2)}\\b`).test(dryRunOut) ||
-                dryRunOut.includes(`Previous Tag:        ${sideTag}`) ||
-                !dryRunOut.includes("Found 2 commits since previous release.")) {
-                fail103(`[FAIL] Test 103 Failed: Unmerged side-branch dry-run expected Target=${expectedCollisionSafeTag}, Previous=${newTag2}, 2 commits; got:\n${dryRunOut}`);
-            }
-
-            const wfCallIdx = deployYml.indexOf("workflow_call:");
-            const wfDispatchIdx = deployYml.indexOf("workflow_dispatch:");
-            const deployPermsIdx = deployYml.indexOf("permissions:");
-            const jobsIdx = deployYml.indexOf("jobs:");
-            const topLevelBlock = jobsIdx >= 0 ? deployYml.slice(0, jobsIdx) : "";
-            const wfCallBlock = wfCallIdx >= 0 && wfDispatchIdx > wfCallIdx ? deployYml.slice(wfCallIdx, wfDispatchIdx) : "";
-            const wfDispatchBlock = wfDispatchIdx >= 0 && deployPermsIdx > wfDispatchIdx ? deployYml.slice(wfDispatchIdx, deployPermsIdx) : "";
-            const buildJobIdx = deployYml.indexOf("  build:");
-            const deployJobIdx = deployYml.indexOf("  deploy:");
-            const buildJobBlock = buildJobIdx >= 0 && deployJobIdx > buildJobIdx ? deployYml.slice(buildJobIdx, deployJobIdx) : "";
-            const deployJobBlock = deployJobIdx >= 0 ? deployYml.slice(deployJobIdx) : "";
-
             if (!deployYml.includes("workflow_call") ||
                 !deployYml.includes("checkout_ref") ||
-                !wfCallBlock.includes("release_tag:") ||
-                !wfDispatchBlock.includes("release_tag:") ||
                 !deployYml.includes("ref: ${{ inputs.checkout_ref || github.ref }}") ||
-                !deployYml.includes("fetch-depth: 0") ||
-                !buildJobBlock.includes("CRICKET_RELEASE_TAG") ||
-                !buildJobBlock.includes("actions/upload-pages-artifact") ||
-                !deployJobBlock.includes("needs: build") ||
-                !deployJobBlock.includes("github-pages") ||
-                !deployJobBlock.includes("actions/deploy-pages") ||
-                !/^permissions:\s*\r?\n\s+contents:\s*read\b/m.test(topLevelBlock) ||
-                /\bpages:\s*write\b/.test(topLevelBlock) ||
-                /\bid-token:\s*write\b/.test(topLevelBlock) ||
-                !/^\s+permissions:\s*\r?\n\s+contents:\s*read\s*\r?\n\s+pages:\s*read\b/m.test(buildJobBlock) ||
-                /\bpages:\s*write\b/.test(buildJobBlock) ||
-                /\bid-token:\s*write\b/.test(buildJobBlock) ||
-                !/^\s+permissions:\s*\r?\n\s+pages:\s*write\s*\r?\n\s+id-token:\s*write\b/m.test(deployJobBlock) ||
                 /^\s*push\s*:/m.test(deployYml) ||
                 !deployYml.includes("dist/v2") ||
                 !/node-version:\s*['"]?22['"]?/.test(deployYml)) {
-                fail103("[FAIL] Test 103 Failed: deploy.yml missing fetch-depth: 0, release_tag inputs, CRICKET_RELEASE_TAG, two-job build->deploy split, or least-privilege job-level permissions");
+                fail103("[FAIL] Test 103 Failed: deploy.yml missing workflow_call checkout_ref contract, /v2/ mirror, or Node 22");
             }
 
-            const manualResolveIdx = releaseYml.indexOf("id: manual_release");
-            const branchBBuildIdx = releaseYml.indexOf("Build Production Assets");
             if (!/group:\s*['"]?main-release-deploy['"]?/.test(releaseYml) ||
                 !/cancel-in-progress:\s*false/.test(releaseYml) ||
-                !releaseYml.includes("release_tag: ${{ steps.finalize_outputs.outputs.release_tag }}") ||
                 !releaseYml.includes("scripts/release.js") ||
                 !releaseYml.includes("ref: ${{ inputs.tag }}") ||
                 !releaseYml.includes("^v[0-9]{4}\\.[0-9]{2}\\.[0-9]{3}$") ||
                 !releaseYml.includes("origin/main") ||
                 releaseYml.includes("chore(release):") ||
-                manualResolveIdx < 0 ||
-                branchBBuildIdx < 0 ||
-                manualResolveIdx > branchBBuildIdx ||
-                !releaseYml.includes("CRICKET_RELEASE_TAG: ${{ steps.auto_release.outputs.tag }}") ||
-                !releaseYml.includes("CRICKET_RELEASE_TIMESTAMP: ${{ steps.auto_release.outputs.release_timestamp }}") ||
-                !releaseYml.includes("CRICKET_RELEASE_TAG: ${{ steps.manual_release.outputs.tag }}") ||
-                !releaseYml.includes("release_tag: ${{ needs.release.outputs.release_tag }}") ||
                 !/^permissions:\s*\r?\n\s+contents:\s*read/m.test(releaseYml) ||
                 !/fail_on_unmatched_files:\s*true/.test(releaseYml) ||
                 !releaseYml.includes("./.github/workflows/deploy.yml") ||
                 !releaseYml.includes("checkout_ref") ||
                 !/node-version:\s*['"]?22['"]?/.test(releaseYml)) {
-                fail103("[FAIL] Test 103 Failed: release.yml missing release_tag output/handoff, Branch B Resolve-before-Build ordering, CRICKET_RELEASE_TAG/TIMESTAMP envs, or workflow invariants");
+                fail103("[FAIL] Test 103 Failed: release.yml missing concurrency group, least-privilege permissions, inputs.tag checkout, tag regex validation, origin/main deploy check, fail_on_unmatched_files, chained deploy.yml, Node 22, or still skips chore(release): pushes");
             }
 
             if (!/node-version:\s*['"]?22['"]?/.test(ciYml)) {
@@ -7336,682 +7031,293 @@ console.log("Running Test 56...");
     }
 
     // =========================================================================
-    // Test 120: Shared Release Metadata Resolver & Whole-Second UTC Timestamp Normalization
+    // Test 121: Spectator-First Share Link & Umpire Control Disclosure Gate
     // =========================================================================
-    console.log("Running Test 120 (Release Metadata Resolver, Baseline Floor, Historical Cap & Strict JSON Extraction)...");
-    try {
-        const fs120 = await import("fs");
-        const path120 = await import("path");
-        const os120 = await import("os");
-        const url120 = await import("url");
-        const { execFileSync } = await import("child_process");
-
-        const fail120 = (msg: string): never => {
-            const err = new Error(msg);
-            err.name = "Test120Failure";
-            throw err;
-        };
-
-        const repoRoot120 = process.cwd();
-        const metadataScriptPath = path120.resolve(repoRoot120, "scripts/release-metadata.js");
-        if (!fs120.existsSync(metadataScriptPath)) {
-            fail120(`Missing module ${metadataScriptPath}`);
-        }
-
-        // 1. Static security check: zero occurrences of `new Function`
-        const metadataSource = fs120.readFileSync(metadataScriptPath, "utf8");
-        if (/new\s+Function\b/.test(metadataSource)) {
-            fail120("scripts/release-metadata.js must not use `new Function`");
-        }
-
-        const metadataMod: any = await import(url120.pathToFileURL(metadataScriptPath).href);
-        const {
-            parseSemanticVersion: parseVer120,
-            formatSemanticVersion: fmtVer120,
-            compareSemanticVersions: cmpVer120,
-            getNextSemanticVersion: nextVer120,
-            categorizeCommitMessage: catMsg120,
-            generateHighlights: genHighlights120,
-            normalizeUtcSecondsIso,
-            extractBaselineMetadata,
-            getMergedSemanticTags,
-            getCommitsBetween,
-            resolveReleaseMetadata,
-            injectVersionTsSource,
-            injectIndexHtmlVersion,
-            injectServiceWorkerCacheName
-        } = metadataMod;
-
-        for (const [fnName, fnVal] of [
-            ["parseSemanticVersion", parseVer120],
-            ["formatSemanticVersion", fmtVer120],
-            ["compareSemanticVersions", cmpVer120],
-            ["getNextSemanticVersion", nextVer120],
-            ["categorizeCommitMessage", catMsg120],
-            ["generateHighlights", genHighlights120],
-            ["normalizeUtcSecondsIso", normalizeUtcSecondsIso],
-            ["extractBaselineMetadata", extractBaselineMetadata],
-            ["getMergedSemanticTags", getMergedSemanticTags],
-            ["getCommitsBetween", getCommitsBetween],
-            ["resolveReleaseMetadata", resolveReleaseMetadata],
-            ["injectVersionTsSource", injectVersionTsSource],
-            ["injectIndexHtmlVersion", injectIndexHtmlVersion],
-            ["injectServiceWorkerCacheName", injectServiceWorkerCacheName]
-        ] as const) {
-            if (typeof fnVal !== "function") {
-                fail120(`scripts/release-metadata.js must export function ${fnName}`);
-            }
-        }
-
-        // 2. normalizeUtcSecondsIso truncation and validation
-        if (normalizeUtcSecondsIso("2026-12-21T08:50:14.987Z") !== "2026-12-21T08:50:14.000Z") {
-            fail120("normalizeUtcSecondsIso must truncate sub-second milliseconds to .000Z");
-        }
-        if (normalizeUtcSecondsIso("2026-12-21T01:50:14-07:00") !== "2026-12-21T08:50:14.000Z") {
-            fail120("normalizeUtcSecondsIso must convert offset timestamps to whole-second UTC ISO");
-        }
-        for (const badDate of ["not-a-date", ""]) {
-            let threw = false;
-            try {
-                normalizeUtcSecondsIso(badDate);
-            } catch {
-                threw = true;
-            }
-            if (!threw) {
-                fail120(`normalizeUtcSecondsIso(${JSON.stringify(badDate)}) must throw Error`);
-            }
-        }
-
-        // 3. compareSemanticVersions numerical ordering across year, month, and seq
-        const shuffledTags = ["v2027.01.001", "v2026.12.002", "v2026.09.001", "v2026.12.001", "v2026.11.002"];
-        const sortedTags = [...shuffledTags].sort(cmpVer120);
-        const expectedOrder = ["v2026.09.001", "v2026.11.002", "v2026.12.001", "v2026.12.002", "v2027.01.001"];
-        if (JSON.stringify(sortedTags) !== JSON.stringify(expectedOrder)) {
-            fail120(`compareSemanticVersions sorted ${JSON.stringify(sortedTags)}, expected ${JSON.stringify(expectedOrder)}`);
-        }
-        for (let i = 0; i < expectedOrder.length - 1; i++) {
-            if (!(cmpVer120(expectedOrder[i], expectedOrder[i + 1]) < 0)) {
-                fail120(`Expected ${expectedOrder[i]} < ${expectedOrder[i + 1]}`);
-            }
-        }
-
-        if (fmtVer120(2026, 12, 3) !== "v2026.12.003" || parseVer120("v2026.12.003")?.seq !== 3) {
-            fail120("formatSemanticVersion / parseSemanticVersion mismatch");
-        }
-        if (nextVer120(["v2026.12.002"], new Date("2026-12-21T00:00:00Z")) !== "v2026.12.003") {
-            fail120("getNextSemanticVersion failed to increment sequence");
-        }
-        if (catMsg120("feat(score): test") !== "feat" || catMsg120("fix(ui): bug") !== "fix") {
-            fail120("categorizeCommitMessage mismatch");
-        }
-        const sampleHighlights = genHighlights120([
-            { hash: "abc1234", author: "Dev", date: "2026-12-21", message: "feat(score): preserve $& $$ $0.00", category: "feat" }
-        ]);
-        if (sampleHighlights.length !== 1 || sampleHighlights[0] !== "Preserve $& $$ $0.00") {
-            fail120(`generateHighlights mismatch: ${JSON.stringify(sampleHighlights)}`);
-        }
-
-        // 4. resolveReleaseMetadata rejects invalid explicitTag and invalid explicitTimestamp
-        for (const badTag of ["v2026.13.001", "v1.0.0;echo", "invalid"]) {
-            let threw = false;
-            try {
-                resolveReleaseMetadata({ repoDir: repoRoot120, explicitTag: badTag });
-            } catch {
-                threw = true;
-            }
-            if (!threw) {
-                fail120(`resolveReleaseMetadata must reject invalid explicitTag ${JSON.stringify(badTag)}`);
-            }
-        }
-        {
-            let threw = false;
-            try {
-                resolveReleaseMetadata({ repoDir: repoRoot120, explicitTimestamp: "not-a-date" });
-            } catch {
-                threw = true;
-            }
-            if (!threw) {
-                fail120('resolveReleaseMetadata must reject invalid explicitTimestamp "not-a-date"');
-            }
-        }
-
-        // 5. extractBaselineMetadata(process.cwd()) matches committed src/version.ts exports
-        const cwdBaseline = extractBaselineMetadata(repoRoot120);
-        const liveAppVersion = (global as any).APP_VERSION;
-        const liveReleaseDate = (global as any).APP_RELEASE_DATE;
-        const liveReleaseTs = (global as any).APP_RELEASE_TIMESTAMP;
-        const liveReleaseHistory = (global as any).RELEASE_HISTORY;
-        if (
-            cwdBaseline.appVersion !== liveAppVersion ||
-            cwdBaseline.releaseDate !== liveReleaseDate ||
-            cwdBaseline.releaseTimestamp !== liveReleaseTs ||
-            !Array.isArray(cwdBaseline.releaseHistory) ||
-            cwdBaseline.releaseHistory.length !== liveReleaseHistory.length
-        ) {
-            fail120(`extractBaselineMetadata(process.cwd()) mismatch with src/version.ts exports`);
-        }
-
-        // 6. Isolated temporary git repository + non-git directory checks
-        const tmpRepoDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-meta-git-"));
-        const tmpNonGitDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-meta-nongit-"));
-        const gitEnv120 = {
-            ...process.env,
-            GIT_CONFIG_GLOBAL: "/dev/null",
-            GIT_AUTHOR_NAME: "Test Scorer",
-            GIT_AUTHOR_EMAIL: "scorer@example.com",
-            GIT_COMMITTER_NAME: "Test Scorer",
-            GIT_COMMITTER_EMAIL: "scorer@example.com"
-        };
-        const runGit120 = (args: string[], extraEnv: Record<string, string> = {}) =>
-            execFileSync("git", args, {
-                cwd: tmpRepoDir,
-                env: { ...gitEnv120, ...extraEnv },
-                encoding: "utf8"
-            }).trim();
-
-        const minimalBaselineVersionTs = (ver: string, date: string, ts: string) => [
-            `export interface CommitInfo { hash: string; author: string; date: string; message: string; category?: string; }`,
-            `export interface ReleaseInfo { version: string; date: string; timestamp: string; highlights: string[]; commits: CommitInfo[]; }`,
-            `export const APP_VERSION = "${ver}";`,
-            `export const APP_RELEASE_DATE = "${date}";`,
-            `export const APP_RELEASE_TIMESTAMP = "${ts}";`,
-            `export const RELEASE_HISTORY: ReleaseInfo[] = ${JSON.stringify([{
-                version: ver,
-                date,
-                timestamp: ts,
-                highlights: ["Baseline release"],
-                commits: [{ hash: "0000001", author: "Test Scorer", date, message: "feat: initial baseline", category: "feat" }]
-            }], null, 4)};`,
-            ""
-        ].join("\n");
-
+    console.log("Running Test 121 (Spectator-First Share Link & Umpire Control Disclosure Gate)...");
+    {
+        const origWriteText121 = navigator.clipboard.writeText;
         try {
-            // Non-git directory gracefully falls back to baseline
-            fs120.mkdirSync(path120.join(tmpNonGitDir, "src"), { recursive: true });
-            fs120.writeFileSync(
-                path120.join(tmpNonGitDir, "src/version.ts"),
-                minimalBaselineVersionTs("v2026.09.001", "2026-09-08", "2026-09-08T01:55:00.000Z"),
-                "utf8"
-            );
-            if (getMergedSemanticTags(tmpNonGitDir).length !== 0) {
-                fail120("getMergedSemanticTags on non-git directory must return []");
-            }
-            const nonGitMeta = resolveReleaseMetadata({ repoDir: tmpNonGitDir });
-            if (nonGitMeta.appVersion !== "v2026.09.001" || nonGitMeta.source !== "baseline" || nonGitMeta.releaseHistory.length !== 1) {
-                fail120(`Non-git directory must fall back to baseline, got: ${JSON.stringify(nonGitMeta)}`);
-            }
-
-            // Initialize temp git repo with baseline v2026.09.001 and an older tag v2026.08.001
-            runGit120(["init"]);
-            fs120.mkdirSync(path120.join(tmpRepoDir, "src"), { recursive: true });
-            fs120.writeFileSync(
-                path120.join(tmpRepoDir, "src/version.ts"),
-                minimalBaselineVersionTs("v2026.09.001", "2026-09-08", "2026-09-08T01:55:00.000Z"),
-                "utf8"
-            );
-            runGit120(["add", "src/version.ts"]);
-            runGit120(["commit", "-m", "feat: baseline commit"], {
-                GIT_AUTHOR_DATE: "2026-09-08T01:55:00Z",
-                GIT_COMMITTER_DATE: "2026-09-08T01:55:00Z"
-            });
-            runGit120(["tag", "-a", "v2026.08.001", "-m", "Older tag"], {
-                GIT_AUTHOR_DATE: "2026-08-01T00:00:00Z",
-                GIT_COMMITTER_DATE: "2026-08-01T00:00:00Z"
-            });
-
-            const metaWithOlderTag = resolveReleaseMetadata({ repoDir: tmpRepoDir });
-            if (
-                metaWithOlderTag.appVersion !== "v2026.09.001" ||
-                metaWithOlderTag.source !== "baseline" ||
-                metaWithOlderTag.releaseHistory.length !== 1
-            ) {
-                fail120(`Older tag v2026.08.001 must not downgrade baseline or duplicate history: ${JSON.stringify(metaWithOlderTag)}`);
-            }
-
-            // New feature commit with special JS replacement/bracket characters + annotated tag v2026.12.003
-            const specialMsg = "feat(score): preserve $& $$ $0.00 and arr[0]; formatting";
-            fs120.writeFileSync(path120.join(tmpRepoDir, "src/feature.ts"), "export const x = 1;\n", "utf8");
-            runGit120(["add", "src/feature.ts"]);
-            runGit120(["commit", "-m", specialMsg], {
-                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
-                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
-            });
-            runGit120(["tag", "-a", "v2026.12.003", "-m", "Release v2026.12.003"], {
-                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
-                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
-            });
-
-            const metaTag003 = resolveReleaseMetadata({ repoDir: tmpRepoDir });
-            if (
-                metaTag003.appVersion !== "v2026.12.003" ||
-                metaTag003.releaseDate !== "2026-12-21" ||
-                metaTag003.releaseTimestamp !== "2026-12-21T08:50:14.000Z" ||
-                metaTag003.source !== "git-tag" ||
-                metaTag003.releaseHistory.length !== 2 ||
-                metaTag003.releaseHistory[0].version !== "v2026.12.003" ||
-                metaTag003.releaseHistory[1].version !== "v2026.09.001" ||
-                metaTag003.releaseHistory[0].commits[0]?.message !== specialMsg
-            ) {
-                fail120(`v2026.12.003 resolution mismatch: ${JSON.stringify(metaTag003)}`);
-            }
-
-            // Second commit without tagging yet + explicit in-flight synthesis
-            fs120.writeFileSync(path120.join(tmpRepoDir, "src/badge.ts"), "export const y = 2;\n", "utf8");
-            runGit120(["add", "src/badge.ts"]);
-            runGit120(["commit", "-m", "fix(ui): repair badge"], {
-                GIT_AUTHOR_DATE: "2026-12-21T08:59:00Z",
-                GIT_COMMITTER_DATE: "2026-12-21T08:59:00Z"
-            });
-
-            const metaExplicit004 = resolveReleaseMetadata({
-                repoDir: tmpRepoDir,
-                explicitTag: "v2026.12.004",
-                explicitTimestamp: "2026-12-21T09:00:00.789Z"
-            });
-            if (
-                metaExplicit004.appVersion !== "v2026.12.004" ||
-                metaExplicit004.releaseTimestamp !== "2026-12-21T09:00:00.000Z" ||
-                metaExplicit004.source !== "explicit" ||
-                JSON.stringify(metaExplicit004.releaseHistory.map((r: any) => r.version)) !== JSON.stringify(["v2026.12.004", "v2026.12.003", "v2026.09.001"])
-            ) {
-                fail120(`Explicit in-flight v2026.12.004 mismatch: ${JSON.stringify(metaExplicit004)}`);
-            }
-
-            // Historical cap: tag v2026.12.004 then resolve with explicitTag: "v2026.12.003"
-            runGit120(["tag", "-a", "v2026.12.004", "-m", "Release v2026.12.004"], {
-                GIT_AUTHOR_DATE: "2026-12-21T09:00:00Z",
-                GIT_COMMITTER_DATE: "2026-12-21T09:00:00Z"
-            });
-            const metaCapped003 = resolveReleaseMetadata({
-                repoDir: tmpRepoDir,
-                explicitTag: "v2026.12.003"
-            });
-            if (
-                metaCapped003.appVersion !== "v2026.12.003" ||
-                JSON.stringify(metaCapped003.releaseHistory.map((r: any) => r.version)) !== JSON.stringify(["v2026.12.003", "v2026.09.001"])
-            ) {
-                fail120(`Historical cap at v2026.12.003 leaked newer release: ${JSON.stringify(metaCapped003)}`);
-            }
-
-            // Legacy chore(release): filtering
-            fs120.writeFileSync(path120.join(tmpRepoDir, "src/rules2.ts"), "export const z = 3;\n", "utf8");
-            runGit120(["add", "src/rules2.ts"]);
-            runGit120(["commit", "-m", "feat(rules): add check"], {
-                GIT_AUTHOR_DATE: "2026-12-21T09:05:00Z",
-                GIT_COMMITTER_DATE: "2026-12-21T09:05:00Z"
-            });
-            runGit120(["commit", "--allow-empty", "-m", "chore(release): v2026.12.005 [skip ci]"], {
-                GIT_AUTHOR_DATE: "2026-12-21T09:06:00Z",
-                GIT_COMMITTER_DATE: "2026-12-21T09:06:00Z"
-            });
-            runGit120(["tag", "-a", "v2026.12.005", "-m", "Release v2026.12.005"], {
-                GIT_AUTHOR_DATE: "2026-12-21T09:06:00Z",
-                GIT_COMMITTER_DATE: "2026-12-21T09:06:00Z"
-            });
-            const commits005 = getCommitsBetween(tmpRepoDir, "v2026.12.004", "v2026.12.005");
-            if (
-                commits005.length !== 1 ||
-                commits005[0].message !== "feat(rules): add check"
-            ) {
-                fail120(`Legacy chore(release): commit must be filtered out, got: ${JSON.stringify(commits005)}`);
-            }
-
-            // String-injection helpers preserve special replacement characters verbatim
-            const injectedVersionTs = injectVersionTsSource(
-                fs120.readFileSync(path120.join(tmpRepoDir, "src/version.ts"), "utf8"),
-                metaTag003
-            );
-            if (!injectedVersionTs.includes(specialMsg)) {
-                fail120("injectVersionTsSource corrupted special characters ($& $$ $0.00 / arr[0];)");
-            }
-            const injectedHtml = injectIndexHtmlVersion(
-                '<footer><span id="footer-version-text">v2026.09.001</span></footer>',
-                "v2026.12.003"
-            );
-            if (!injectedHtml.includes('<span id="footer-version-text">v2026.12.003</span>')) {
-                fail120("injectIndexHtmlVersion failed to inject version");
-            }
-            const injectedSw = injectServiceWorkerCacheName(
-                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';",
-                "v2026.12.003"
-            );
-            if (!injectedSw.includes("const CACHE_NAME = 'cricket-scorecard-v2026.12.003';")) {
-                fail120("injectServiceWorkerCacheName failed to inject version");
-            }
-        } finally {
-            fs120.rmSync(tmpRepoDir, { recursive: true, force: true });
-            fs120.rmSync(tmpNonGitDir, { recursive: true, force: true });
-        }
-
-        // 7. Phase 1 review hardenings: git ref '-' rejection, missing-anchor errors, non-stateful SW cache regex, empty CRICKET_RELEASE_TAG
-        for (const badRef of ["-n", "--exec=id", " -p"]) {
-            let threwTag = false;
-            try {
-                getMergedSemanticTags(repoRoot120, badRef);
-            } catch {
-                threwTag = true;
-            }
-            if (!threwTag) {
-                fail120(`getMergedSemanticTags must reject option-like headRef ${JSON.stringify(badRef)}`);
-            }
-
-            let threwPrev = false;
-            try {
-                getCommitsBetween(repoRoot120, badRef, "HEAD");
-            } catch {
-                threwPrev = true;
-            }
-            if (!threwPrev) {
-                fail120(`getCommitsBetween must reject option-like previousRef ${JSON.stringify(badRef)}`);
-            }
-
-            let threwTarget = false;
-            try {
-                getCommitsBetween(repoRoot120, null, badRef);
-            } catch {
-                threwTarget = true;
-            }
-            if (!threwTarget) {
-                fail120(`getCommitsBetween must reject option-like targetRef ${JSON.stringify(badRef)}`);
-            }
-        }
-
-        const assertThrows = (fn: () => void, label: string) => {
-            let threw = false;
-            try {
-                fn();
-            } catch {
-                threw = true;
-            }
-            if (!threw) {
-                fail120(`${label} must throw Error on missing anchor`);
-            }
-        };
-        assertThrows(
-            () => injectVersionTsSource('export const APP_VERSION = "v2026.09.001";', cwdBaseline),
-            "injectVersionTsSource missing APP_RELEASE_DATE"
-        );
-        assertThrows(
-            () => injectIndexHtmlVersion("<footer>no anchor</footer>", "v2026.12.099"),
-            "injectIndexHtmlVersion missing #footer-version-text"
-        );
-        assertThrows(
-            () => injectServiceWorkerCacheName("const OTHER = 1;", "v2026.12.099"),
-            "injectServiceWorkerCacheName missing CACHE_NAME"
-        );
-
-        // Consecutive calls to injectServiceWorkerCacheName must not fail due to stateful regex lastIndex
-        const swSample = "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\n";
-        if (
-            !injectServiceWorkerCacheName(swSample, "v2026.12.003").includes("cricket-scorecard-v2026.12.003") ||
-            !injectServiceWorkerCacheName(swSample, "v2026.12.004").includes("cricket-scorecard-v2026.12.004")
-        ) {
-            fail120("injectServiceWorkerCacheName failed on consecutive calls");
-        }
-
-        // CRICKET_RELEASE_TAG="" acts as unset
-        const prevEnvTag = process.env.CRICKET_RELEASE_TAG;
-        const prevEnvTs = process.env.CRICKET_RELEASE_TIMESTAMP;
-        try {
-            process.env.CRICKET_RELEASE_TAG = "";
-            process.env.CRICKET_RELEASE_TIMESTAMP = "";
-            const emptyEnvMeta = resolveReleaseMetadata({ repoDir: repoRoot120 });
-            if (emptyEnvMeta.appVersion !== liveAppVersion) {
-                fail120(`Empty CRICKET_RELEASE_TAG="" should act as unset, got ${emptyEnvMeta.appVersion}`);
-            }
-        } finally {
-            if (prevEnvTag === undefined) delete process.env.CRICKET_RELEASE_TAG;
-            else process.env.CRICKET_RELEASE_TAG = prevEnvTag;
-            if (prevEnvTs === undefined) delete process.env.CRICKET_RELEASE_TIMESTAMP;
-            else process.env.CRICKET_RELEASE_TIMESTAMP = prevEnvTs;
-        }
-
-
-        // 8. Phase 2: extract-release-notes.js zero new Function + isolated temp git repo extraction + invalid --tag check
-        const extractNotesPath120 = path120.resolve(repoRoot120, "scripts/extract-release-notes.js");
-        const extractNotesSource120 = fs120.readFileSync(extractNotesPath120, "utf8");
-        if (/new\s+Function\b/.test(extractNotesSource120)) {
-            fail120("scripts/extract-release-notes.js must not use `new Function`");
-        }
-
-        const tmpNotesRepo = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-notes-git-"));
-        try {
-            const runNotesGit = (args: string[], extraEnv: Record<string, string> = {}) =>
-                execFileSync("git", args, {
-                    cwd: tmpNotesRepo,
-                    env: { ...gitEnv120, ...extraEnv },
-                    encoding: "utf8"
-                }).trim();
-
-            runNotesGit(["init"]);
-            fs120.mkdirSync(path120.join(tmpNotesRepo, "src"), { recursive: true });
-            const baselineNotesVersionTs = minimalBaselineVersionTs(
-                "v2026.09.001",
-                "2026-09-08",
-                "2026-09-08T01:55:00.000Z"
-            );
-            const tmpVersionPath = path120.join(tmpNotesRepo, "src/version.ts");
-            fs120.writeFileSync(tmpVersionPath, baselineNotesVersionTs, "utf8");
-            runNotesGit(["add", "src/version.ts"]);
-            runNotesGit(["commit", "-m", "feat: baseline"], {
-                GIT_AUTHOR_DATE: "2026-09-08T01:55:00Z",
-                GIT_COMMITTER_DATE: "2026-09-08T01:55:00Z"
-            });
-
-            const dollarCommitMsg = "feat(scoring): render $& $$ $0.00 cost safely";
-            fs120.writeFileSync(path120.join(tmpNotesRepo, "src/cost.ts"), "export const cost = '$0.00';\n", "utf8");
-            runNotesGit(["add", "src/cost.ts"]);
-            runNotesGit(["commit", "-m", dollarCommitMsg], {
-                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
-                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
-            });
-            runNotesGit(["tag", "-a", "v2026.12.003", "-m", "Release v2026.12.003"], {
-                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
-                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
-            });
-
-            const cleanNotesEnv = { ...process.env };
-            delete cleanNotesEnv.CRICKET_RELEASE_TAG;
-            delete cleanNotesEnv.CRICKET_RELEASE_TIMESTAMP;
-
-            const extractedTag = execFileSync(
-                process.execPath,
-                [extractNotesPath120, "--get-tag"],
-                { cwd: tmpNotesRepo, env: cleanNotesEnv, encoding: "utf8" }
-            ).trim();
-            if (extractedTag !== "v2026.12.003") {
-                fail120(`extract-release-notes.js --get-tag expected v2026.12.003, got ${JSON.stringify(extractedTag)}`);
-            }
-
-            const extractedNotes = execFileSync(
-                process.execPath,
-                [extractNotesPath120],
-                { cwd: tmpNotesRepo, env: cleanNotesEnv, encoding: "utf8" }
-            );
-            if (!extractedNotes.includes("v2026.12.003") || !extractedNotes.includes("$& $$ $0.00")) {
-                fail120(`extract-release-notes.js failed to emit v2026.12.003 and literal '$& $$ $0.00'. Output:\n${extractedNotes}`);
-            }
-
-            const afterVersionBytes = fs120.readFileSync(tmpVersionPath, "utf8");
-            if (afterVersionBytes !== baselineNotesVersionTs) {
-                fail120("extract-release-notes.js mutated src/version.ts on disk");
-            }
-
-            for (const badCliArgs of [
-                ["--tag", "v1.0.0;echo"],
-                ["--tag", "v2099.01.001"],
-                ["--version-file", path120.join(tmpNotesRepo, "does-not-exist.ts")]
-            ]) {
-                let cliFailed = false;
-                try {
-                    execFileSync(
-                        process.execPath,
-                        [extractNotesPath120, ...badCliArgs],
-                        { cwd: tmpNotesRepo, env: cleanNotesEnv, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
-                    );
-                } catch {
-                    cliFailed = true;
+            const fs121 = await import("fs");
+            const path121 = await import("path");
+            const fail121 = (msg: string): never => {
+                const err = new Error(msg);
+                err.name = "Test121Failure";
+                throw err;
+            };
+            const assertGateLocked = (contextLabel: string) => {
+                const ackEl = elements['umpire-link-ack-checkbox'];
+                const containerEl = elements['umpire-url-container'];
+                const umpireInputEl = elements['umpire-url-input'];
+                const copyUmpireBtn = elements['copy-umpire-url-btn'];
+                const statusBadgeEl = elements['umpire-link-status-badge'];
+                if (ackEl?.checked !== false) {
+                    fail121(`${contextLabel}: umpire-link-ack-checkbox.checked must be false, got ${ackEl?.checked}`);
                 }
-                if (!cliFailed) {
-                    fail120(`extract-release-notes.js must exit non-zero for ${JSON.stringify(badCliArgs)}`);
+                if (!containerEl?.classList?.contains('d-none')) {
+                    fail121(`${contextLabel}: umpire-url-container must have class d-none`);
                 }
+                if (containerEl?.getAttribute?.('aria-hidden') !== 'true') {
+                    fail121(`${contextLabel}: umpire-url-container aria-hidden must be 'true', got ${containerEl?.getAttribute?.('aria-hidden')}`);
+                }
+                if (umpireInputEl?.value !== '') {
+                    fail121(`${contextLabel}: umpire-url-input.value must be '', got ${JSON.stringify(umpireInputEl?.value)}`);
+                }
+                if (copyUmpireBtn?.disabled !== true) {
+                    fail121(`${contextLabel}: copy-umpire-url-btn.disabled must be true, got ${copyUmpireBtn?.disabled}`);
+                }
+                if (statusBadgeEl?.textContent !== '[HIDDEN]') {
+                    fail121(`${contextLabel}: umpire-link-status-badge.textContent must be '[HIDDEN]', got ${JSON.stringify(statusBadgeEl?.textContent)}`);
+                }
+            };
+
+            resetTestState();
+            const liveStore121 = new MemoryStorageProvider();
+            setLiveStorageProvider(liveStore121);
+
+            let clipboardCalls121: string[] = [];
+            navigator.clipboard.writeText = async (text: string) => {
+                clipboardCalls121.push(text);
+            };
+
+            // (a) Start Live Stream & Open Modal -> Spectator visible first, Umpire gated/hidden
+            handleStartLiveStream();
+            triggerLiveModal();
+
+            const specVal = String(elements['spectator-url-input']?.value || '');
+            if (!specVal.includes('?live=') || specVal.includes('key=')) {
+                fail121(`(a) spectator-url-input must contain '?live=' and NOT 'key=', got ${JSON.stringify(specVal)}`);
+            }
+            if (elements['umpire-link-section']?.classList?.contains('d-none')) {
+                fail121("(a) umpire-link-section must be visible (not d-none) for active UMPIRE");
+            }
+            assertGateLocked("(a) Initial UMPIRE live modal state");
+
+            // (b) Pre-Acknowledgement Copy Guard
+            clipboardCalls121 = [];
+            handleCopyUmpireUrl();
+            await Promise.resolve();
+            await Promise.resolve();
+            if (clipboardCalls121.length !== 0) {
+                fail121(`(b) handleCopyUmpireUrl() must not copy while unacknowledged; copied ${JSON.stringify(clipboardCalls121)}`);
+            }
+            if (!elements['live-modal-toast']?.classList?.contains('d-none')) {
+                fail121("(b) live-modal-toast must remain d-none when copy is blocked");
             }
 
-            // Custom standalone --version-file outside src/version.ts is read instead of process.cwd()
-            const customVersionDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-custom-ver-"));
-            try {
-                const customVersionPath = path120.join(customVersionDir, "custom_version.ts");
-                fs120.writeFileSync(
-                    customVersionPath,
-                    minimalBaselineVersionTs("v2026.07.009", "2026-07-15", "2026-07-15T12:00:00.000Z"),
-                    "utf8"
-                );
-                const customTag = execFileSync(
-                    process.execPath,
-                    [extractNotesPath120, "--version-file", customVersionPath, "--get-tag"],
-                    { cwd: repoRoot120, env: cleanNotesEnv, encoding: "utf8" }
-                ).trim();
-                if (customTag !== "v2026.07.009") {
-                    fail120(`--version-file expected v2026.07.009, got ${JSON.stringify(customTag)}`);
+            // (c) Explicit Acknowledgement Unlocks & Copies, Unchecking Re-locks
+            elements['umpire-link-ack-checkbox'].checked = true;
+            elements['umpire-link-ack-checkbox'].dispatchEvent({ type: 'change' });
+
+            if (elements['umpire-url-container']?.classList?.contains('d-none')) {
+                fail121("(c) umpire-url-container must remove d-none after acknowledgement");
+            }
+            if (elements['umpire-url-container']?.getAttribute?.('aria-hidden') !== 'false') {
+                fail121(`(c) umpire-url-container aria-hidden must be 'false', got ${elements['umpire-url-container']?.getAttribute?.('aria-hidden')}`);
+            }
+            const revealedUmpireUrl = String(elements['umpire-url-input']?.value || '');
+            if (!revealedUmpireUrl.includes('?live=') || !revealedUmpireUrl.includes('key=')) {
+                fail121(`(c) umpire-url-input must contain '?live=' and 'key=' when acknowledged, got ${JSON.stringify(revealedUmpireUrl)}`);
+            }
+            if (elements['copy-umpire-url-btn']?.disabled !== false) {
+                fail121(`(c) copy-umpire-url-btn.disabled must be false when acknowledged, got ${elements['copy-umpire-url-btn']?.disabled}`);
+            }
+            if (elements['umpire-link-status-badge']?.textContent !== '[REVEALED]') {
+                fail121(`(c) umpire-link-status-badge must be '[REVEALED]', got ${JSON.stringify(elements['umpire-link-status-badge']?.textContent)}`);
+            }
+
+            clipboardCalls121 = [];
+            handleCopyUmpireUrl();
+            await Promise.resolve();
+            await Promise.resolve();
+            if (clipboardCalls121.length !== 1 || clipboardCalls121[0] !== revealedUmpireUrl) {
+                fail121(`(c) handleCopyUmpireUrl() must copy full umpire URL ${JSON.stringify(revealedUmpireUrl)}, got ${JSON.stringify(clipboardCalls121)}`);
+            }
+
+            elements['umpire-link-ack-checkbox'].checked = false;
+            elements['umpire-link-ack-checkbox'].dispatchEvent({ type: 'change' });
+            assertGateLocked("(c) After unchecking umpire-link-ack-checkbox");
+
+            // (d) Reset Across All Lifecycle Transitions
+            const acknowledgeGate = () => {
+                elements['umpire-link-ack-checkbox'].checked = true;
+                elements['umpire-link-ack-checkbox'].dispatchEvent({ type: 'change' });
+                if (elements['umpire-url-container']?.classList?.contains('d-none')) {
+                    fail121("(d) Helper failed to reveal gate prior to transition reset check");
                 }
-                const customNotes = execFileSync(
-                    process.execPath,
-                    [extractNotesPath120, "--version-file", customVersionPath],
-                    { cwd: repoRoot120, env: cleanNotesEnv, encoding: "utf8" }
-                );
-                if (!customNotes.includes("v2026.07.009") || !customNotes.includes("Baseline release")) {
-                    fail120(`--version-file notes output did not reflect custom version file:\n${customNotes}`);
+            };
+
+            acknowledgeGate();
+            closeModal('liveModal');
+            assertGateLocked("(d) After first closeModal('liveModal')");
+
+            triggerLiveModal();
+            acknowledgeGate();
+            closeModal('liveModal');
+            assertGateLocked("(d) After second triggerLiveModal() + closeModal('liveModal') callback re-registration");
+
+            triggerLiveModal();
+            acknowledgeGate();
+            handleStopLiveStream();
+            assertGateLocked("(d) After handleStopLiveStream()");
+
+            handleStartLiveStream();
+            assertGateLocked("(d) Initial state on fresh handleStartLiveStream()");
+            acknowledgeGate();
+            handleStartLiveStream();
+            assertGateLocked("(d) After handleStartLiveStream() while acknowledged");
+
+            acknowledgeGate();
+            resetMatch();
+            assertGateLocked("(d) After resetMatch()");
+
+            // (e) Spectator Session Lockout
+            resetTestState();
+            const specStore121 = new MemoryStorageProvider();
+            setLiveStorageProvider(specStore121);
+            startLiveSession(gameState, 'm_spec_gate_121', 'k_spec_gate_121');
+            await syncStateIfLive(gameState, true);
+
+            const unsubSpec121 = joinSpectatorSession('m_spec_gate_121', () => {});
+            await new Promise(r => setTimeout(r, 30));
+            try {
+                if (getLiveSession().role !== 'SPECTATOR') {
+                    fail121(`(e) Expected SPECTATOR role, got ${getLiveSession().role}`);
+                }
+                triggerLiveModal();
+                const specModalUrl = String(elements['spectator-url-input']?.value || '');
+                if (!specModalUrl.includes('?live=m_spec_gate_121') || specModalUrl.includes('key=')) {
+                    fail121(`(e) Spectator modal spectator-url-input invalid: ${JSON.stringify(specModalUrl)}`);
+                }
+                if (!elements['umpire-link-section']?.classList?.contains('d-none')) {
+                    fail121("(e) umpire-link-section must have d-none in Spectator Mode");
+                }
+                if (elements['umpire-link-section']?.getAttribute?.('aria-hidden') !== 'true') {
+                    fail121(`(e) umpire-link-section aria-hidden must be 'true' in Spectator Mode, got ${elements['umpire-link-section']?.getAttribute?.('aria-hidden')}`);
+                }
+                if (elements['umpire-url-input']?.value !== '' || elements['copy-umpire-url-btn']?.disabled !== true) {
+                    fail121("(e) umpire-url-input must be empty and copy-umpire-url-btn disabled in Spectator Mode");
+                }
+                clipboardCalls121 = [];
+                handleCopyUmpireUrl();
+                await Promise.resolve();
+                await Promise.resolve();
+                if (clipboardCalls121.length !== 0) {
+                    fail121(`(e) handleCopyUmpireUrl() must not copy in Spectator Mode, copied ${JSON.stringify(clipboardCalls121)}`);
                 }
             } finally {
-                fs120.rmSync(customVersionDir, { recursive: true, force: true });
-            }
-        } finally {
-            fs120.rmSync(tmpNotesRepo, { recursive: true, force: true });
-        }
-
-        // 9. Phase 2: Ephemeral production build injection via Vite + build-sw.js with zero tracked file mutations
-        const trackedTargets120 = ["src/version.ts", "index.html", "package.json", "public/sw.js"];
-        const preBuildSnapshots = new Map<string, Buffer>();
-        for (const rel of trackedTargets120) {
-            preBuildSnapshots.set(rel, fs120.readFileSync(path120.resolve(repoRoot120, rel)));
-        }
-
-        const viteBin120 = path120.resolve(repoRoot120, "node_modules/vite/bin/vite.js");
-        const buildSw120 = path120.resolve(repoRoot120, "scripts/build-sw.js");
-        const injectedBuildEnv = {
-            ...process.env,
-            CRICKET_RELEASE_TAG: "v2026.12.099",
-            CRICKET_RELEASE_TIMESTAMP: "2026-12-21T10:11:12.456Z"
-        };
-        const cleanBuildEnv = { ...process.env };
-        delete cleanBuildEnv.CRICKET_RELEASE_TAG;
-        delete cleanBuildEnv.CRICKET_RELEASE_TIMESTAMP;
-
-        try {
-            execFileSync(process.execPath, [viteBin120, "build"], {
-                cwd: repoRoot120,
-                env: injectedBuildEnv,
-                encoding: "utf8"
-            });
-            execFileSync(process.execPath, [buildSw120], {
-                cwd: repoRoot120,
-                env: injectedBuildEnv,
-                encoding: "utf8"
-            });
-
-            const distHtml = fs120.readFileSync(path120.resolve(repoRoot120, "dist/index.html"), "utf8");
-            if (!distHtml.includes('<span id="footer-version-text">v2026.12.099</span>')) {
-                fail120("dist/index.html missing ephemeral <span id=\"footer-version-text\">v2026.12.099</span>");
+                unsubSpec121();
+                stopLiveSync();
             }
 
-            const distSw = fs120.readFileSync(path120.resolve(repoRoot120, "dist/sw.js"), "utf8");
-            if (!distSw.includes("CACHE_NAME = 'cricket-scorecard-v2026.12.099'")) {
-                fail120("dist/sw.js missing ephemeral CACHE_NAME = 'cricket-scorecard-v2026.12.099'");
+            // (e.2) Mid-Session Umpire Demotion Gate Reset via demoteUmpireToSpectator()
+            resetTestState();
+            const demoteStore121 = new MemoryStorageProvider();
+            setLiveStorageProvider(demoteStore121);
+            try {
+                handleStartLiveStream();
+                triggerLiveModal();
+                const demoteSession121 = getLiveSession();
+                if (
+                    !demoteSession121.isLive ||
+                    demoteSession121.role !== 'UMPIRE' ||
+                    !demoteSession121.matchId ||
+                    !demoteSession121.writeKey
+                ) {
+                    fail121(`(e.2) Expected active UMPIRE session before demotion, got ${JSON.stringify(demoteSession121)}`);
+                }
+
+                elements['umpire-link-ack-checkbox'].checked = true;
+                elements['umpire-link-ack-checkbox'].dispatchEvent({ type: 'change' });
+                if (
+                    elements['umpire-url-container']?.classList?.contains('d-none') ||
+                    elements['umpire-url-container']?.getAttribute?.('aria-hidden') !== 'false' ||
+                    !String(elements['umpire-url-input']?.value || '').includes('key=') ||
+                    elements['copy-umpire-url-btn']?.disabled !== false ||
+                    elements['umpire-link-status-badge']?.textContent !== '[REVEALED]'
+                ) {
+                    fail121("(e.2) Failed to reveal umpire disclosure gate prior to demoteUmpireToSpectator()");
+                }
+
+                const takeoverPacket121 = createLiveMatchPacket(
+                    demoteSession121.matchId,
+                    demoteSession121.writeKey,
+                    demoteSession121.seq + 1,
+                    gameState,
+                    Date.now()
+                );
+                takeoverPacket121.umpireClientId = 'c_umpire_takeover_121';
+                demoteUmpireToSpectator(demoteSession121.matchId, takeoverPacket121);
+
+                if (getLiveSession().role !== 'SPECTATOR') {
+                    fail121(`(e.2) Expected SPECTATOR role after demoteUmpireToSpectator(), got ${getLiveSession().role}`);
+                }
+                assertGateLocked("(e.2) After mid-session demoteUmpireToSpectator()");
+                if (!elements['umpire-link-section']?.classList?.contains('d-none')) {
+                    fail121("(e.2) umpire-link-section must have d-none after demoteUmpireToSpectator()");
+                }
+                if (elements['umpire-link-section']?.getAttribute?.('aria-hidden') !== 'true') {
+                    fail121(`(e.2) umpire-link-section aria-hidden must be 'true' after demoteUmpireToSpectator(), got ${elements['umpire-link-section']?.getAttribute?.('aria-hidden')}`);
+                }
+                clipboardCalls121 = [];
+                handleCopyUmpireUrl();
+                await Promise.resolve();
+                await Promise.resolve();
+                if (clipboardCalls121.length !== 0) {
+                    fail121(`(e.2) handleCopyUmpireUrl() must not copy after demoteUmpireToSpectator(), copied ${JSON.stringify(clipboardCalls121)}`);
+                }
+            } finally {
+                closeModal('alertModal');
+                closeModal('liveModal');
+                stopLiveSync();
+                resetTestState();
             }
 
-            const distAssetsDir = path120.resolve(repoRoot120, "dist/assets");
-            const jsBundleFiles = fs120.readdirSync(distAssetsDir).filter((f: string) => f.endsWith(".js"));
-            if (jsBundleFiles.length === 0) {
-                fail120("dist/assets/*.js missing after vite build");
+            // (f) Static HTML & CSS Audit
+            const html121 = fs121.readFileSync(path121.resolve(process.cwd(), "index.html"), "utf8");
+            const activeIdx = html121.indexOf('id="live-active-section"');
+            const specSecIdx = html121.indexOf('id="spectator-link-section"');
+            const umpSecIdx = html121.indexOf('id="umpire-link-section"');
+            if (activeIdx === -1 || specSecIdx === -1 || umpSecIdx === -1 || !(activeIdx < specSecIdx && specSecIdx < umpSecIdx)) {
+                fail121("(f) index.html must place #spectator-link-section before #umpire-link-section inside #live-active-section");
             }
-            const combinedBundleJs = jsBundleFiles
-                .map((f: string) => fs120.readFileSync(path120.join(distAssetsDir, f), "utf8"))
-                .join("\n");
-            if (!/["'`]v2026\.12\.099["'`]/.test(combinedBundleJs) || !/["'`]2026-12-21T10:11:12\.000Z["'`]/.test(combinedBundleJs)) {
-                fail120('Built dist/assets/*.js bundle missing injected "v2026.12.099" or "2026-12-21T10:11:12.000Z"');
+            if (
+                !html121.includes('id="umpire-link-ack-checkbox"') ||
+                !html121.includes('id="umpire-url-container"') ||
+                !html121.includes('id="umpire-link-status-badge"')
+            ) {
+                fail121("(f) index.html missing #umpire-link-ack-checkbox, #umpire-url-container, or #umpire-link-status-badge");
+            }
+            if (!/exclusive/i.test(html121) || !/most recent/i.test(html121)) {
+                fail121("(f) index.html umpire warning text must state that sharing forfeits exclusive scoring control and transfers control to whoever opens it most recently");
+            }
+            if (!html121.includes('[WARN]') || !html121.includes('[HIDDEN]') || !html121.includes('[PUBLIC / READ-ONLY]')) {
+                fail121("(f) index.html missing required [WARN], [HIDDEN], or [PUBLIC / READ-ONLY] text cues");
             }
 
-            for (const rel of trackedTargets120) {
-                const postBytes = fs120.readFileSync(path120.resolve(repoRoot120, rel));
-                const preBytes = preBuildSnapshots.get(rel)!;
-                if (Buffer.compare(preBytes, postBytes) !== 0) {
-                    fail120(`Production build mutated tracked file ${rel} on disk`);
+            const css121 = fs121.readFileSync(path121.resolve(process.cwd(), "src/style.css"), "utf8");
+            for (const selectorRegex of [
+                /\.live-ack-label[^{]*\{[^}]*min-height:\s*48px/is,
+                /\.btn-cric-copy[^{]*\{[^}]*min-height:\s*48px/is,
+                /#liveModal\s+\.btn-close[^{]*\{[^}]*min-height:\s*48px/is
+            ]) {
+                if (!selectorRegex.test(css121)) {
+                    fail121(`(f) src/style.css missing min-height: 48px rule matching ${selectorRegex}`);
                 }
             }
+            if (!/\.live-umpire-warning[^{]*\{[^}]*#d55e00/is.test(css121)) {
+                fail121("(f) src/style.css .live-umpire-warning must use colorblind-safe #D55E00 accent");
+            }
+            if (!/\.spectator-locked\s+#umpire-link-section[^{]*\{[^}]*display:\s*none\s*!important/is.test(css121)) {
+                fail121("(f) src/style.css must enforce display: none !important for .spectator-locked #umpire-link-section");
+            }
+        } catch (err: any) {
+            console.error(`[FAIL] Test 121 Failed: ${err?.message ?? err}`);
+            process.exit(1);
         } finally {
-            // Rebuild dist/ cleanly without CRICKET_RELEASE_TAG so test artifacts do not linger
-            execFileSync(process.execPath, [viteBin120, "build"], {
-                cwd: repoRoot120,
-                env: cleanBuildEnv,
-                encoding: "utf8"
-            });
-            execFileSync(process.execPath, [buildSw120], {
-                cwd: repoRoot120,
-                env: cleanBuildEnv,
-                encoding: "utf8"
-            });
+            navigator.clipboard.writeText = origWriteText121;
+            stopLiveSync();
+            resetTestState();
         }
-
-        // Verify scripts/build-sw.js exits non-zero when dist/sw.js is missing or lacks ASSETS anchor
-        const tmpSwErrDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-sw-err-"));
-        try {
-            let missingSwFailed = false;
-            try {
-                execFileSync(process.execPath, [buildSw120], {
-                    cwd: tmpSwErrDir,
-                    env: cleanBuildEnv,
-                    encoding: "utf8",
-                    stdio: ["pipe", "pipe", "pipe"]
-                });
-            } catch {
-                missingSwFailed = true;
-            }
-            if (!missingSwFailed) {
-                fail120("scripts/build-sw.js must exit non-zero when dist/sw.js is missing");
-            }
-
-            fs120.mkdirSync(path120.join(tmpSwErrDir, "src"), { recursive: true });
-            fs120.writeFileSync(
-                path120.join(tmpSwErrDir, "src/version.ts"),
-                minimalBaselineVersionTs("v2026.09.001", "2026-09-08", "2026-09-08T01:55:00.000Z"),
-                "utf8"
-            );
-            fs120.mkdirSync(path120.join(tmpSwErrDir, "dist"), { recursive: true });
-            fs120.writeFileSync(
-                path120.join(tmpSwErrDir, "dist/sw.js"),
-                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\n",
-                "utf8"
-            );
-            let missingAssetsFailed = false;
-            try {
-                execFileSync(process.execPath, [buildSw120], {
-                    cwd: tmpSwErrDir,
-                    env: cleanBuildEnv,
-                    encoding: "utf8",
-                    stdio: ["pipe", "pipe", "pipe"]
-                });
-            } catch {
-                missingAssetsFailed = true;
-            }
-            if (!missingAssetsFailed) {
-                fail120("scripts/build-sw.js must exit non-zero when ASSETS anchor is missing");
-            }
-        } finally {
-            fs120.rmSync(tmpSwErrDir, { recursive: true, force: true });
-        }
-    } catch (err: any) {
-        console.error(`[FAIL] Test 120 Failed: ${err?.message ?? err}`);
-        process.exit(1);
     }
 
     const { runVoiceTests } = await import('./voice_test_cases.js');

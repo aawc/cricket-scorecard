@@ -229,8 +229,10 @@ Ephemeral voice controller UI state (active [`VoiceFollowUp`](../../src/voice_pa
 
 ### 4.6 UI/UX & Colorblind-Safe Design
 1. **Live Sharing Modal**:
-   - Displays clear separation between **Spectator Link** (for WhatsApp/SMS sharing) and **Umpire Link** (for personal backup).
-   - One-click copy buttons with unambiguous confirmation feedback (`[✓] Copied!`).
+   - **Spectator-First Default**: Renders the read-only Spectator View Link ([`#spectator-link-section`](../../index.html#L631), `[PUBLIC / READ-ONLY]` pill, [`#spectator-url-input`](../../index.html#L634), and [`#copy-spectator-url-btn`](../../index.html#L635)) first and visible by default for public sharing.
+   - **Gated Umpire Control Disclosure**: Places the private Umpire Control Link (`?live=<id>&key=<writeKey>`) inside [`#umpire-link-section`](../../index.html#L640) behind an explicit `[WARN] Exclusive Scoring Control` warning ([`#umpire-link-warning`](../../index.html#L645)) and acknowledgement checkbox ([`#umpire-link-ack-checkbox`](../../index.html#L650)) stating that sharing it forfeits exclusive scoring control and transfers live control to whoever opens it most recently. Until checked, [`#umpire-url-container`](../../index.html#L653) stays hidden (`d-none`, `aria-hidden="true"`) with an empty [`#umpire-url-input`](../../index.html#L656), disabled [`#copy-umpire-url-btn`](../../index.html#L657), and `[HIDDEN]` badge ([`#umpire-link-status-badge`](../../index.html#L643)); checking it via [`handleUmpireLinkAcknowledgeChange()`](../../src/ui.ts#L2180) populates the URL, enables copying, and updates the badge to `[REVEALED]` (styled in [`src/style.css`](../../src/style.css#L1736-L1864)).
+   - **Automatic Gate Reset & Spectator Lockout**: [`resetUmpireLinkDisclosure()`](../../src/ui.ts#L2132) resets the gate on modal close ([`ensureLiveModalHiddenReset()`](../../src/ui.ts#L2219)), modal open ([`triggerLiveModal()`](../../src/ui.ts#L2228)), broadcast start ([`handleStartLiveStream()`](../../src/ui.ts#L2253)), broadcast stop ([`handleStopLiveStream()`](../../src/ui.ts#L2274)), match reset ([`resetMatch()`](../../src/ui.ts#L1946)), live session signature change ([`subscribeLiveSession`](../../src/ui.ts#L205-L213)), and umpire demotion ([`onUmpireDemoted`](../../src/ui.ts#L216-L227)). In Spectator Mode, [`syncUmpireLinkGateVisibility()`](../../src/ui.ts#L2157) and [`.spectator-locked`](../../src/style.css#L1056) keep `#umpire-link-section` hidden.
+   - **Copy Confirmation**: Copy actions display toast confirmation (`✓ Spectator link copied to clipboard!` / `✓ Umpire link copied to clipboard!`).
 2. **Status Badges**:
    - `[LIVE - SYNCED]` (Blue `#0072B2` accent)
    - `[SYNCING...]` (Yellow `#F0E442` / Amber accent)
@@ -273,8 +275,9 @@ Ephemeral voice controller UI state (active [`VoiceFollowUp`](../../src/voice_pa
 ## 5. Security & Threat Model
 
 1. **Write Key Protection**:
-   - The `writeKey` is never included in the spectator link.
-   - The remote storage verifies that update requests contain the matching write token hash before persisting changes.
+   - **URL & Storage Separation**: The `writeKey` is never included in the spectator link (`?live=<MATCH_ID>`) and is stored locally only in `liveWriteKey_<MATCH_ID>` for active Umpire sessions.
+   - **UI Credential Gating & Copy Lockout**: The Live Sharing Modal gates the private Umpire URL behind [`#umpire-link-ack-checkbox`](../../index.html#L650), keeping [`#umpire-url-input`](../../index.html#L656) empty and [`#copy-umpire-url-btn`](../../index.html#L657) disabled until acknowledged. [`handleCopyUmpireUrl()`](../../src/ui.ts#L2301) programmatically blocks clipboard writes unless acknowledgement is active, [`isSpectator()`](../../src/ui.ts#L166) is false, and the active session holds `'UMPIRE'` role with a `writeKey`; [`syncUmpireLinkGateVisibility()`](../../src/ui.ts#L2157) and [`.spectator-locked`](../../src/style.css#L1056) suppress `#umpire-link-section` in Spectator Mode.
+   - **Server-Side Hash Verification**: The remote storage verifies that update requests contain the matching write token hash ([`hashWriteKey()`](../../src/sync.ts#L37)) before persisting changes.
 2. **Data Tampering Mitigation**:
    - Spectators cannot overwrite match state because their client lacks the `writeKey`.
    - The PWA validates all incoming JSON structures against schema boundaries (`unminifyState`) before applying them to the state tree.

@@ -132,6 +132,10 @@ const copySpectatorUrlBtn = document.getElementById('copy-spectator-url-btn') as
 const copyUmpireUrlBtn = document.getElementById('copy-umpire-url-btn') as HTMLButtonElement | null;
 const spectatorUrlInput = document.getElementById('spectator-url-input') as HTMLInputElement | null;
 const umpireUrlInput = document.getElementById('umpire-url-input') as HTMLInputElement | null;
+const umpireLinkSection = document.getElementById('umpire-link-section') as HTMLElement | null;
+const umpireLinkStatusBadge = document.getElementById('umpire-link-status-badge') as HTMLElement | null;
+const umpireLinkAckCheckbox = document.getElementById('umpire-link-ack-checkbox') as HTMLInputElement | null;
+const umpireUrlContainer = document.getElementById('umpire-url-container') as HTMLElement | null;
 const liveInactiveSection = document.getElementById('live-inactive-section') as HTMLElement | null;
 const liveActiveSection = document.getElementById('live-active-section') as HTMLElement | null;
 const modalLiveStatusBadge = document.getElementById('modal-live-status-badge') as HTMLElement | null;
@@ -151,6 +155,10 @@ let selectedExtraRuns = 0;
 let pendingRunOutStriker = true;
 let activeBulkImportTeam: 1 | 2 = 1;
 let expandedOvers: number[] = [];
+let umpireLinkAcknowledged = false;
+let liveModalAckBound = false;
+let liveModalHiddenRegistered = false;
+let lastLiveGateSignature = '';
 
 /**
  * Helper to check if current session is in spectator mode.
@@ -194,7 +202,13 @@ export function initUI(): void {
     }
 
     // Subscribe to live session updates for status badge synchronization
-    subscribeLiveSession(() => {
+    subscribeLiveSession((session) => {
+        const gateSignature = `${session.matchId || ''}:${session.role}:${session.writeKey || ''}`;
+        if (gateSignature !== lastLiveGateSignature) {
+            lastLiveGateSignature = gateSignature;
+            resetUmpireLinkDisclosure();
+            syncUmpireLinkGateVisibility();
+        }
         updateLiveIndicators();
     });
 
@@ -202,6 +216,8 @@ export function initUI(): void {
     onUmpireDemoted((matchId) => {
         closeModal('godModeModal');
         abortVoiceCapture(true);
+        resetUmpireLinkDisclosure();
+        syncUmpireLinkGateVisibility();
         updateUI();
         updateLiveIndicators();
         showAlert(
@@ -341,6 +357,7 @@ function setupEventListeners(): void {
     if (copySpectatorUrlBtn) copySpectatorUrlBtn.addEventListener('click', handleCopySpectatorUrl);
     if (copyUmpireUrlBtn) copyUmpireUrlBtn.addEventListener('click', handleCopyUmpireUrl);
     if (spectatorRefreshBtn) spectatorRefreshBtn.addEventListener('click', handleSpectatorManualRefresh);
+    ensureLiveModalGateListeners();
 
     if (team1AddBtn) team1AddBtn.addEventListener('click', () => handleQuickAdd(1));
     if (team2AddBtn) team2AddBtn.addEventListener('click', () => handleQuickAdd(2));
@@ -1404,6 +1421,7 @@ export function updateUI(): void {
 function checkControlsState(): void {
     syncGodModeVisibility();
     syncVoiceScoringVisibility();
+    syncUmpireLinkGateVisibility();
     if (!controlsSection) return;
     const live = gameState.match.liveInnings;
     const controls = controlsSection.querySelectorAll('button:not(#undo-btn)') as NodeListOf<HTMLButtonElement>;
@@ -1932,6 +1950,8 @@ export function resetMatch(): void {
 
     // 1. Terminate any active live streaming session so it cannot overwrite the completed match in cloud storage
     stopLiveSync();
+    resetUmpireLinkDisclosure();
+    syncUmpireLinkGateVisibility();
 
     // 2. Clear any stored active live match ID
     if (typeof localStorage !== 'undefined') {
@@ -2109,13 +2129,113 @@ export function updateLiveIndicators(): void {
     }
 }
 
+function resetUmpireLinkDisclosure(): void {
+    umpireLinkAcknowledged = false;
+    if (umpireLinkAckCheckbox) {
+        umpireLinkAckCheckbox.checked = false;
+        umpireLinkAckCheckbox.setAttribute('aria-expanded', 'false');
+    }
+    if (umpireUrlContainer) {
+        umpireUrlContainer.classList.add('d-none');
+        umpireUrlContainer.setAttribute('aria-hidden', 'true');
+    }
+    if (umpireUrlInput) {
+        umpireUrlInput.value = '';
+    }
+    if (copyUmpireUrlBtn) {
+        copyUmpireUrlBtn.disabled = true;
+    }
+    if (umpireLinkStatusBadge) {
+        umpireLinkStatusBadge.textContent = '[HIDDEN]';
+        umpireLinkStatusBadge.className = 'live-status-pill warn';
+    }
+    if (liveModalToast) {
+        liveModalToast.classList.add('d-none');
+    }
+}
+
+function syncUmpireLinkGateVisibility(): void {
+    const session = getLiveSession();
+    const canViewUmpireGate = Boolean(
+        session.isLive &&
+        session.role === 'UMPIRE' &&
+        session.matchId &&
+        session.writeKey &&
+        !isSpectator()
+    );
+    if (canViewUmpireGate) {
+        if (umpireLinkSection) {
+            umpireLinkSection.classList.remove('d-none');
+            umpireLinkSection.setAttribute('aria-hidden', 'false');
+        }
+    } else {
+        resetUmpireLinkDisclosure();
+        if (umpireLinkSection) {
+            umpireLinkSection.classList.add('d-none');
+            umpireLinkSection.setAttribute('aria-hidden', 'true');
+        }
+    }
+}
+
+function handleUmpireLinkAcknowledgeChange(): void {
+    const session = getLiveSession();
+    if (
+        !umpireLinkAckCheckbox?.checked ||
+        !session.isLive ||
+        session.role !== 'UMPIRE' ||
+        !session.matchId ||
+        !session.writeKey ||
+        isSpectator()
+    ) {
+        resetUmpireLinkDisclosure();
+        return;
+    }
+    umpireLinkAcknowledged = true;
+    umpireLinkAckCheckbox.setAttribute('aria-expanded', 'true');
+    if (umpireUrlInput) {
+        umpireUrlInput.value = getUmpireUrl(session.matchId, session.writeKey);
+    }
+    if (umpireUrlContainer) {
+        umpireUrlContainer.classList.remove('d-none');
+        umpireUrlContainer.setAttribute('aria-hidden', 'false');
+    }
+    if (copyUmpireUrlBtn) {
+        copyUmpireUrlBtn.disabled = false;
+    }
+    if (umpireLinkStatusBadge) {
+        umpireLinkStatusBadge.textContent = '[REVEALED]';
+        umpireLinkStatusBadge.className = 'live-status-pill safe';
+    }
+}
+
+function ensureLiveModalGateListeners(): void {
+    if (liveModalAckBound) return;
+    if (umpireLinkAckCheckbox) {
+        umpireLinkAckCheckbox.addEventListener('change', handleUmpireLinkAcknowledgeChange);
+        liveModalAckBound = true;
+    }
+}
+
+function ensureLiveModalHiddenReset(): void {
+    if (liveModalHiddenRegistered) return;
+    registerModalHiddenCallback('liveModal', () => {
+        liveModalHiddenRegistered = false;
+        resetUmpireLinkDisclosure();
+    });
+    liveModalHiddenRegistered = true;
+}
+
 export function triggerLiveModal(): void {
+    ensureLiveModalGateListeners();
+    ensureLiveModalHiddenReset();
+    resetUmpireLinkDisclosure();
+    syncUmpireLinkGateVisibility();
+
     const session = getLiveSession();
     if (session.isLive && session.matchId) {
         if (liveInactiveSection) liveInactiveSection.classList.add('d-none');
         if (liveActiveSection) liveActiveSection.classList.remove('d-none');
         if (spectatorUrlInput) spectatorUrlInput.value = getSpectatorUrl(session.matchId);
-        if (umpireUrlInput) umpireUrlInput.value = session.writeKey ? getUmpireUrl(session.matchId, session.writeKey) : '(Spectator Link Active)';
         if (modalLiveSeq) modalLiveSeq.textContent = `Packet #${session.seq}`;
         if (modalLiveStatusBadge) {
             modalLiveStatusBadge.textContent = `[${session.status}]`;
@@ -2131,26 +2251,34 @@ export function triggerLiveModal(): void {
 }
 
 export function handleStartLiveStream(): void {
+    ensureLiveModalGateListeners();
+    ensureLiveModalHiddenReset();
     const res = startLiveSession(gameState, undefined, undefined, (updatedState) => {
         setGameState(updatedState);
         updateUI();
     });
+    resetUmpireLinkDisclosure();
+    syncUmpireLinkGateVisibility();
     if (liveInactiveSection) liveInactiveSection.classList.add('d-none');
     if (liveActiveSection) liveActiveSection.classList.remove('d-none');
     if (spectatorUrlInput) spectatorUrlInput.value = res.spectatorUrl;
-    if (umpireUrlInput) umpireUrlInput.value = res.umpireUrl;
     if (modalLiveSeq) modalLiveSeq.textContent = 'Packet #1';
     if (modalLiveStatusBadge) {
         modalLiveStatusBadge.textContent = '[SYNCED]';
         modalLiveStatusBadge.className = 'badge status-pill live-synced';
     }
+    if (liveModalToast) liveModalToast.classList.add('d-none');
     updateUI();
 }
 
 export function handleStopLiveStream(): void {
     stopLiveSync();
+    resetUmpireLinkDisclosure();
+    syncUmpireLinkGateVisibility();
+    if (spectatorUrlInput) spectatorUrlInput.value = '';
     if (liveInactiveSection) liveInactiveSection.classList.remove('d-none');
     if (liveActiveSection) liveActiveSection.classList.add('d-none');
+    if (liveModalToast) liveModalToast.classList.add('d-none');
     updateUI();
 }
 
@@ -2171,6 +2299,17 @@ export function handleCopySpectatorUrl(): void {
 }
 
 export function handleCopyUmpireUrl(): void {
+    const session = getLiveSession();
+    if (
+        !umpireLinkAcknowledged ||
+        !umpireLinkAckCheckbox?.checked ||
+        isSpectator() ||
+        !session.isLive ||
+        session.role !== 'UMPIRE' ||
+        !session.writeKey
+    ) {
+        return;
+    }
     const url = umpireUrlInput ? umpireUrlInput.value : '';
     if (!url) return;
     navigator.clipboard.writeText(url).then(() => {

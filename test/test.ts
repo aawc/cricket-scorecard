@@ -65,6 +65,8 @@ function createMockElement(id?: string, tagName?: string): any {
         tagName: (tagName || 'DIV').toUpperCase(),
         value: '',
         textContent: '',
+        checked: false,
+        disabled: false,
         _innerHTML: '',
         get innerHTML() { return this._innerHTML; },
         set innerHTML(val: string) {
