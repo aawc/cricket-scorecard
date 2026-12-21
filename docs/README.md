@@ -18,13 +18,14 @@ Welcome to the technical documentation library for the **Cricket Scorecard PWA**
 | **Reports** | [`reports/IMPROVEMENTS_AND_ISSUES_REPORT.md`](reports/IMPROVEMENTS_AND_ISSUES_REPORT.md#L1) | Feature backlog, enhancement ledger & usability suggestions |
 | **Reports** | [`reports/SECURITY_AUDIT_REPORT.md`](reports/SECURITY_AUDIT_REPORT.md#L1) | Red-team & cybersecurity architecture audit, critique & roadmap |
 | **Guides** | [`guides/BUG_REPORTING.md`](guides/BUG_REPORTING.md#L1) | Diagnostic bug reporting & issue reproduction workflow |
+| **Guides** | [`guides/VOICE_SCORING.md`](guides/VOICE_SCORING.md#L1) | Push-to-talk umpire voice scoring workflow, spoken utterance grammar, follow-up prompts, and troubleshooting |
 | **Assets** | [`assets/FAVICON.md`](assets/FAVICON.md#L1) | Favicon design specifications & SVG asset notes |
 
 ---
 
 ## Core Repository Guides (Root)
 
-- [`README.md`](../README.md#L1): Project overview, feature matrix, and live demo.
+- [`README.md`](../README.md#L1): Project overview, feature matrix (including Push-to-Talk Voice Scoring, Umpire God Mode, and Live Sync), and live demo.
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md#L1): Contributor onboarding, TDD workflow, and pull request guide.
 - [`AGENTS.md`](../AGENTS.md#L1): Canonical AI and developer agent instructions, architecture rules, and standing workflow mandates (pointed to by [`GEMINI.md`](../GEMINI.md#L1), [`CLAUDE.md`](../CLAUDE.md#L1), and [`.github/copilot-instructions.md`](../.github/copilot-instructions.md#L1)).
 - [`SECURITY.md`](../SECURITY.md#L1): Security vulnerability disclosure instructions.

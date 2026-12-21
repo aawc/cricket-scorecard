@@ -14,8 +14,8 @@ A comprehensive, adversarial and defensive code audit of the Cricket Scorecard P
 
 The audit identified significant defensive strengths already present in the codebase:
 - Comprehensive prototype pollution protection in [`src/rules.ts`](../../src/rules.ts#L218) (`isUnsafeObjectKey()`) and [`src/storage.ts`](../../src/storage.ts#L651) (`unminifyState()`).
-- HTML entity encoding via [`escapeHtml()`](../../src/rules.ts#L225) across dynamic roster and scorecard table generation in [`src/ui.ts`](../../src/ui.ts#L555).
-- Complete match immutability enforcement upon `MATCH_OVER` in [`src/reducer.ts`](../../src/reducer.ts#L26).
+- HTML entity encoding via [`escapeHtml()`](../../src/rules.ts#L225) across dynamic roster and scorecard table generation in [`src/ui.ts`](../../src/ui.ts#L558).
+- Complete match immutability enforcement upon `MATCH_OVER` in [`src/reducer.ts`](../../src/reducer.ts#L21-L26).
 
 However, the Red-Team uncovered a critical authentication vulnerability chain in the live sync subsystem: **Spectator read responses disclose `writeKeyHash` in plaintext, which is generated via an invertible 32-bit FNV-1a non-cryptographic hash seeded by `Math.random()`**. This enables instantaneous spectator-to-umpire privilege escalation. Additionally, an unvalidated `?backend=` query parameter creates an umpire credential harvesting vector.
 
@@ -98,7 +98,7 @@ The Independent Lead Security Reviewer harmonized all 10 recommendations, recali
 
 ### [BROWSER] Recommendation CS-2: Strict Content Security Policy (CSP), SRI & Referrer Policy
 * **Target Threats**: OWASP A05:2021 (Security Misconfiguration), W3C Subresource Integrity, Supply Chain Poisoning.
-* **Affected Files**: [`index.html`](../../index.html#L3-L18), [`index.html`](../../index.html#L972-L974).
+* **Affected Files**: [`index.html`](../../index.html#L3-L18), [`index.html`](../../index.html#L991-L993).
 * **Defensive Specification**:
   - Add SHA-384 Subresource Integrity (`integrity="..."`) to Bootstrap 5 CSS/JS and SortableJS.
   - Add `<meta name="referrer" content="strict-origin-when-cross-origin">`.
@@ -119,7 +119,7 @@ The Independent Lead Security Reviewer harmonized all 10 recommendations, recali
 
 ### [CREDENTIAL] Recommendation CS-5: Secure Credential Lifecycle via URL Hash Fragments & Address Bar Scrubbing
 * **Target Threats**: OWASP A07:2021 (Authentication Failures), CWE-598 (Sensitive Information in Query String).
-* **Affected Files**: [`src/sync.ts`](../../src/sync.ts#L1021-L1060), [`src/ui.ts`](../../src/ui.ts#L211-L247).
+* **Affected Files**: [`src/sync.ts`](../../src/sync.ts#L1021-L1060), [`src/ui.ts`](../../src/ui.ts#L214-L250).
 * **Defensive Specification**:
   - Transition umpire resume links from query parameter (`?key=...`) to URL hash fragment (`#key=...`). Hash fragments are never sent over HTTP request headers and never leak into edge server logs.
   - Automatically scrub credentials from the browser address bar immediately upon ingestion using `window.history.replaceState()`.
@@ -179,12 +179,30 @@ The Independent Lead Security Reviewer critically evaluated both sets of recomme
 | **P0** | Strip `writeKeyHash` from spectator GET responses | [`backend/cloudflare/worker.js`](../../backend/cloudflare/worker.js#L84), [`backend/google-apps-script/Code.gs`](../../backend/google-apps-script/Code.gs#L58) | Trivial (10m) | Eliminates spectator-to-umpire privilege escalation |
 | **P0** | Upgrade to Web Crypto SHA-256 & CSPRNG | [`src/sync.ts`](../../src/sync.ts#L17-L44), [`backend/cloudflare/worker.js`](../../backend/cloudflare/worker.js#L33-L40), [`backend/google-apps-script/Code.gs`](../../backend/google-apps-script/Code.gs#L19-L26) | Low (1h) | Replaces 32-bit FNV-1a collision vulnerability |
 | **P0** | Remove `?backend=` query parameter injection | [`src/sync.ts`](../../src/sync.ts#L980-L1019) | Low (30m) | Closes persistent umpire credential harvesting vector |
-| **P0** | Transition to `#key=` hash fragments & URL scrubbing | [`src/sync.ts`](../../src/sync.ts#L1021-L1060), [`src/ui.ts`](../../src/ui.ts#L211-L247) | Low (45m) | Prevents token leakage in server logs and Referrer headers |
+| **P0** | Transition to `#key=` hash fragments & URL scrubbing | [`src/sync.ts`](../../src/sync.ts#L1021-L1060), [`src/ui.ts`](../../src/ui.ts#L214-L250) | Low (45m) | Prevents token leakage in server logs and Referrer headers |
 | **P1** | LZString decompression bomb circuit-breaker | [`src/storage.ts`](../../src/storage.ts#L230-L388) | Low (1h) | Prevents browser tab freeze and memory exhaustion |
 | **P1** | 64KB Request Body Clamping on Worker | [`backend/cloudflare/worker.js`](../../backend/cloudflare/worker.js#L100) | Low (30m) | Mitigates edge memory exhaustion DoS |
 | **P1** | CSV formula injection sanitization | [`src/v2/export.ts`](../../src/v2/export.ts#L138-L157) | Trivial (20m) | Prevents spreadsheet DDE formula execution |
-| **P2** | Subresource Integrity (SRI) on CDN assets | [`index.html`](../../index.html#L8), [`index.html`](../../index.html#L972-L974) | Low (30m) | Hardens against third-party CDN tampering |
+| **P2** | Subresource Integrity (SRI) on CDN assets | [`index.html`](../../index.html#L8), [`index.html`](../../index.html#L991-L993) | Low (30m) | Hardens against third-party CDN tampering |
 | **P2** | Content Security Policy & Referrer-Policy | [`index.html`](../../index.html#L3-L18) | Medium (1h) | Prevents unauthorized network egress and clickjacking |
 | **P2** | Defensive Runtime Schema Validation | [`src/storage.ts`](../../src/storage.ts#L447), [`src/sync.ts`](../../src/sync.ts#L850) | Medium (1.5h) | Blocks malformed/tampered payload injection |
 | **P3** | Google Apps Script persistence migration | [`backend/google-apps-script/Code.gs`](../../backend/google-apps-script/Code.gs#L43-L103) | High (4h) | Resolves 500KB total ScriptProperties storage ceiling |
 | **P3** | Umpire client demotion validation cleanup | [`src/sync.ts`](../../src/sync.ts#L470) | Trivial (15m) | Resolves split-brain state desynchronization |
+
+---
+
+## Addendum: Push-to-Talk Voice Scoring Security Controls
+
+Milestone 23 introduced Push-to-Talk Voice Scoring ([`src/voice_parser.ts`](../../src/voice_parser.ts#L1), [`src/voice_controller.ts`](../../src/voice_controller.ts#L1)) with defense-in-depth controls preserving spectator isolation, zero network egress from voice parsing, and DOM/prototype hardening:
+
+1. **4-Layer Spectator Security Lockout**:
+   - **Layer 1 (CSS Lockout)**: `.spectator-locked` rules hide `#voice-scoring-panel`, `#voice-ptt-btn`, and `#voice-followup-card` in [`src/style.css`](../../src/style.css#L2558-L2563).
+   - **Layer 2 (Runtime DOM Enforcement)**: [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L818) and [`renderVoiceUI()`](../../src/voice_controller.ts#L535) apply `d-none`, `disabled`, and `aria-hidden="true"` whenever [`isSpectatorSession()`](../../src/voice_controller.ts#L140) is true.
+   - **Layer 3 (Programmatic Guards)**: [`toggleVoicePushToTalk()`](../../src/voice_controller.ts#L932), [`handleVoiceRecognitionAlternatives()`](../../src/voice_controller.ts#L1135), and [`handleVoiceFollowUpAction()`](../../src/voice_controller.ts#L1165) short-circuit and abort capture in spectator mode, reinforced by spectator checks inside recognition `onstart` ([`src/voice_controller.ts`](../../src/voice_controller.ts#L997-L1001)) and `onresult` ([`src/voice_controller.ts`](../../src/voice_controller.ts#L1008-L1012)).
+   - **Layer 4 (Immediate Demotion Abort)**: Mid-session umpire demotion listeners at [`src/ui.ts`](../../src/ui.ts#L204) and [`ensureSyncListeners()`](../../src/voice_controller.ts#L646-L649) invoke [`abortVoiceCapture()`](../../src/voice_controller.ts#L799) to terminate active recognition and clear pending prompts. Verified by `Test 118` ([`test/voice_test_cases.ts`](../../test/voice_test_cases.ts#L1744)).
+2. **R4 Zero-Network-Egress & Zero-Paid-API Static Audit**:
+   - All utterance parsing executes locally in [`parseVoiceUtterance()`](../../src/voice_parser.ts#L1753) with zero DOM/window references, zero external AI/speech vendors, zero API keys, and zero network primitives (`fetch`, `XMLHttpRequest`, `WebSocket`), enforced statically alongside `package.json` zero-runtime-dependency checks by `Test 119` ([`test/voice_test_cases.ts`](../../test/voice_test_cases.ts#L1845)).
+3. **Transcript XSS, Prototype Pollution & Stale-State/Callback Guards**:
+   - **Transcript XSS Prevention**: All speech transcripts, status badges, feedback banners, and follow-up prompts/buttons render strictly through `.textContent` assignments ([`createFollowUpButton()`](../../src/voice_controller.ts#L325), [`renderFollowUpCard()`](../../src/voice_controller.ts#L336), [`renderVoiceUI()`](../../src/voice_controller.ts#L581-L630)).
+   - **Prototype-Pollution Filtering**: [`isUnsafeObjectKey()`](../../src/rules.ts#L218) blocks `__proto__`, `constructor`, `prototype`, and `Object.prototype` properties in [`matchPlayerName()`](../../src/voice_parser.ts#L671-L677) and [`extractVoiceMatchContext()`](../../src/voice_parser.ts#L601-L613), verified by `Test 116` ([`test/voice_test_cases.ts`](../../test/voice_test_cases.ts#L1273-L1279)).
+   - **Stale-Callback & Stale-Follow-Up Invalidation**: Monotonic [`captureSessionId`](../../src/voice_controller.ts#L122) and [`sessionFinalConsumed`](../../src/voice_controller.ts#L123) prevent out-of-order or duplicate `SpeechRecognition` callback execution ([`src/voice_controller.ts`](../../src/voice_controller.ts#L986-L1105)), while [`buildStateFingerprint()`](../../src/voice_parser.ts#L531) and [`followUpRenderToken`](../../src/voice_controller.ts#L129) invalidate stale follow-up prompts across [`interpretVoiceAlternatives()`](../../src/voice_parser.ts#L3009-L3011), [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L857), [`handleVoiceFollowUpAction()`](../../src/voice_controller.ts#L1219-L1246), and [`createFollowUpButton()`](../../src/voice_controller.ts#L323-L330).

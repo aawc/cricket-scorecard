@@ -22,13 +22,15 @@ The application is structured as a TypeScript Progressive Web App, utilizing Vit
   - `src/feedback.ts`: Bug reporting engine and diagnostic Markdown generator.
   - `src/ui.ts`: Cached DOM selectors, event listeners, and UI rendering bindings.
   - `src/god_mode.ts`: Modular Umpire God Mode modal controller (`#godModeModal`), pre-clamping validation, live-sync bootstrap/flush, and 4-layer spectator security lockout.
+  - [`src/voice_parser.ts`](../../src/voice_parser.ts#L1): Pure zero-DOM deterministic spoken ball-by-ball parser, 9-variant follow-up state machine, player name matcher, and post-delivery transition evaluator.
+  - [`src/voice_controller.ts`](../../src/voice_controller.ts#L1): Browser-native Web Speech API push-to-talk controller (`#voice-scoring-panel`), injectable recognition adapter, stale-callback/follow-up guards, and 4-layer spectator security lockout.
   - `src/v2/`: Event-sourced domain architecture, pure projection engine, SVG charts, hardware integration, and data exporters (see [`docs/architecture/V2_ARCHITECTURE_REPORT.md`](V2_ARCHITECTURE_REPORT.md#L1)).
   - `scripts/release.js`: Automated release management CLI with semantic tagging, commit-before-tag ordering, doc-only skip gating, and git tag push.
 - **Styling**: Bootstrap 5 (via CDN) for responsive, mobile-first UI components.
 - **PWA Capabilities**: Service Worker (`sw.js`) compiled into `dist/` root, caching static assets for offline capability; Web App Manifest (`manifest.json`) for installation.
 - **State Persistence**: `localStorage` to save match state across reloads.
 - **State Sharing**: URL-based sharing using `LZString` compression for compact permalinks, plus real-time cloud live streaming with 1-year retention.
-- **Testing**: Node.js test runner using `ts-node` to run TypeScript assertions (`test/test_cases.ts` and `test/v2_test_cases.ts`) in a mock DOM environment.
+- **Testing**: Node.js test runner using `ts-node` to run TypeScript assertions (`test/test_cases.ts`, [`test/voice_test_cases.ts`](../../test/voice_test_cases.ts#L1), and `test/v2_test_cases.ts`) in a mock DOM environment.
 
 ---
 
@@ -205,6 +207,27 @@ $$\text{Reducer}(\text{State}, \text{Action}) \rightarrow \text{New State}$$
 #### 3. State-Driven UI Events (Side Effects)
 Asynchronous side-effects (like Bootstrap alerts and modals) are managed by appending an event descriptor to `gameState.uiEvents` inside the state. The UI orchestrator processes this queue on every state update, resolving the callbacks by dispatching subsequent transition actions (e.g. `START_NEXT_INNINGS` upon modal dismissal).
 
+### 4.6. Push-to-Talk Voice Scoring & Follow-Up State Machine
+Push-to-Talk Umpire Voice Scoring operates completely offline/locally in the browser with zero external APIs or paid services, layered cleanly above [`src/reducer.ts`](../../src/reducer.ts#L1) without altering `GameState` or reducer schemas.
+
+-   **Pure Zero-DOM Parser & Action Mapping ([`src/voice_parser.ts`](../../src/voice_parser.ts#L1))**:
+    *   [`parseVoiceUtterance()`](../../src/voice_parser.ts#L1753), [`interpretVoiceAlternatives()`](../../src/voice_parser.ts#L3003), [`resolveVoiceFollowUpUtterance()`](../../src/voice_parser.ts#L1891), and [`resolveVoiceFollowUpSelection()`](../../src/voice_parser.ts#L2603) normalize transcripts ([`normalizeTranscript()`](../../src/voice_parser.ts#L643)), classify deliveries or player selections, and emit [`VoiceParseOutcome`](../../src/voice_parser.ts#L101) (`APPLY_ACTION`, `NEEDS_FOLLOW_UP`, `BLOCKED`, or `CANCELLED`) targeting existing reducer actions ([`ADD_RUNS`](../../src/reducer.ts#L89), [`ADD_WICKET`](../../src/reducer.ts#L153), [`FINALIZE_DELIVERY`](../../src/reducer.ts#L196), [`CHANGE_BATSMAN`](../../src/reducer.ts#L293), and [`CHANGE_BOWLER`](../../src/reducer.ts#L343)).
+-   **Key Domain & Accounting Contracts**:
+    *   **`FINALIZE_DELIVERY` `extraRuns` Conventions**: Because [`FINALIZE_DELIVERY`](../../src/reducer.ts#L259-L279) computes `total = 1 + extraRuns` for `bye` and `legbye`, [`parseByeDelivery()`](../../src/voice_parser.ts#L1534), [`parseLegByeDelivery()`](../../src/voice_parser.ts#L1478), and [`buildExtraRunsCountOutcome()`](../../src/voice_parser.ts#L1779) pass `extraRuns: runs - 1`. In contrast, [`parseNoBallDelivery()`](../../src/voice_parser.ts#L1057) and `noball_bye`/`noball_legbye` branches pass `extraRuns: runs` directly (since `reducer.ts` adds `settings.noBallPenalty + extraRuns`).
+    *   **`settings.enableLegByes` Gating**: Direct leg-byes, no-ball leg-byes, run-out leg-byes, and confirmation/count follow-ups enforce `ctx.settings.enableLegByes`, returning `BLOCKED` with code `'LEGBYES_DISABLED'` when disabled.
+    *   **`readyForDelivery` Guard**: [`extractVoiceMatchContext()`](../../src/voice_parser.ts#L570) computes `readyForDelivery` (`phase === 'PLAYING_INNINGS' && !matchOver`, striker present, `lastManStanding || currentBatsman2`, and `currentBowler` set). When false, utterances route to batter/bowler selection or return `'ROSTER_INCOMPLETE'` / `'BOWLING_EXHAUSTED'` instead of mutating deliveries.
+    *   **Single-Batsman Non-Striker Run-Out Rejection**: In single-batsman mode (`!ctx.nonStriker`), utterances or follow-ups targeting the non-striker (`pendingRunOutStriker === false`) return `BLOCKED` with code `'INVALID_NON_STRIKER'` ([`parseRunOutDelivery()`](../../src/voice_parser.ts#L1251)); unspecified run-out phrases default to dismissing the striker when no non-striker is at the crease.
+    *   **Safe Player Name Matching**: [`matchPlayerName()`](../../src/voice_parser.ts#L671) filters unsafe keys via `isUnsafeObjectKey()`, evaluates exact normalized matches (before and after selection prefix/suffix stripping), unique word-token matches, and unique `>= 3`-character prefix matches, surfacing `ambiguousMatches` rather than guessing on ties.
+-   **Follow-Up State Machine, Confidence & Stale Invalidation**:
+    *   **9-Variant [`VoiceFollowUp`](../../src/voice_parser.ts#L28) Union**: Models `WICKET_DISMISSAL_TYPE`, `RUN_OUT_DETAILS`, `DISAMBIGUATE_WIDE`, `NOBALL_ACCRUAL`, `EXTRA_RUNS_COUNT`, `CONFIRM_DELIVERY`, `CLARIFY_UNMAPPED`, `NEXT_BATTER`, and `NEXT_BOWLER`.
+    *   **Confidence & `maxAlternatives`**: [`LOW_CONFIDENCE_THRESHOLD`](../../src/voice_parser.ts#L139) (`0.55`) in [`isLowConfidence()`](../../src/voice_parser.ts#L275) wraps low-confidence `APPLY_ACTION` results in `CONFIRM_DELIVERY` while ignoring `confidence === 0` (the Chromium Web Speech quirk when confidence is omitted). When the primary alternative yields `CLARIFY_UNMAPPED`, [`interpretVoiceAlternatives()`](../../src/voice_parser.ts#L3003) checks remaining `maxAlternatives` (`3`) via [`trySingleDistinctAlternativeApply()`](../../src/voice_parser.ts#L2970) and applies only if exactly one unambiguous action exists.
+    *   **Stale Follow-Up Invalidation**: [`buildStateFingerprint()`](../../src/voice_parser.ts#L531) hashes phase, innings, score, wickets, balls, `overLog` length, crease/bowler slots, rosters, bowler ball counts, and settings into every `VoiceFollowUp.stateFingerprint`. Any manual tap, undo, God Mode override, or roster change invalidates stale pre-delivery prompts and triggers recomputation of post-delivery transitions.
+    *   **Post-Delivery Transitions**: [`evaluatePostDeliveryFollowUp()`](../../src/voice_parser.ts#L3056) inspects updated state after each applied action to surface `NEXT_BATTER` for vacant slots or `NEXT_BOWLER` at over end using [`getSelectableBowlers()`](../../src/rules.ts#L60) and [`isBowlingResourceExhausted()`](../../src/rules.ts#L86), preserving ICC Clause 12/13 quotas and relaxation warnings.
+-   **Controller Lifecycle ([`src/voice_controller.ts`](../../src/voice_controller.ts#L1))**:
+    *   **Injectable Web Speech Adapter**: Uses `window.SpeechRecognition` / `webkitSpeechRecognition` or a test-injected adapter via [`setVoiceRecognitionFactory()`](../../src/voice_controller.ts#L770) and [`isVoiceRecognitionSupported()`](../../src/voice_controller.ts#L780).
+    *   **Race & Acoustic Detachment Ordering**: A monotonic `captureSessionId` and `sessionFinalConsumed` flag drop stale or duplicate recognition callbacks. Upon receiving a final result, [`toggleVoicePushToTalk()`](../../src/voice_controller.ts#L1031-L1046) calls [`detachActiveRecognition(false)`](../../src/voice_controller.ts#L247) to clear handlers before [`handleVoiceRecognitionAlternatives()`](../../src/voice_controller.ts#L1135) dispatches state updates and triggers [`playDeliveryFeedback()`](../../src/voice_controller.ts#L279); on capture start, `haptics.tap()` and `audioSynth.playKeyClick()` fire only after `recognition.start()` succeeds and `sessionId === captureSessionId`.
+    *   **4-Layer Spectator Lockout**: Enforced across CSS, DOM state (`d-none`, `disabled`, `aria-hidden="true"`), runtime guards in [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L818), [`toggleVoicePushToTalk()`](../../src/voice_controller.ts#L932), [`handleVoiceRecognitionAlternatives()`](../../src/voice_controller.ts#L1135), and [`handleVoiceFollowUpAction()`](../../src/voice_controller.ts#L1165), plus immediate capture teardown via [`abortVoiceCapture()`](../../src/voice_controller.ts#L799) on umpire demotion or tab hiding ([`ensureVisibilityListener()`](../../src/voice_controller.ts#L652)).
+
 ---
 
 
@@ -213,6 +236,9 @@ Asynchronous side-effects (like Bootstrap alerts and modals) are managed by appe
 -   **3D Page Flip**: A CSS transform-based flip transition is used to toggle between the scoring interface (front) and the screenshot view (back). This provides a physical "flipping" card feel.
 -   **Active Striker Indicator**: Instead of using an asterisk (`*`) which can look cluttered, the active batsman's dropdown container is highlighted with a distinct background color and border.
 -   **Controls Disabling**: All scoring controls are disabled if a batsman or bowler selection is pending, preventing invalid entries.
+-   **Push-to-Talk Voice Scoring Console**:
+    *   **Architectural Placement Above `#controls-section`**: [`#voice-scoring-panel`](../../index.html#L298) is placed directly above [`#controls-section`](../../index.html#L317) inside [`#pane-scoring`](../../index.html#L229) rather than inside `#controls-section`. Because [`checkControlsState()`](../../src/ui.ts#L1404) disables every button inside `#controls-section` whenever a batsman or bowler selection is pending (post-wicket or over-end), keeping `#voice-scoring-panel` as an independent sibling ensures [`#voice-ptt-btn`](../../index.html#L300) and [`#voice-followup-card`](../../index.html#L310) remain interactive to resolve `NEXT_BATTER` and `NEXT_BOWLER` transitions via voice or tap, while [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L818) enforces independent locking during spectator mode, non-active phases, unsupported browsers, and exhausted-bowling states.
+    *   **Mobile Touch Targets, Accessibility & Reduced Motion**: Enforces WCAG 2.1 AA minimum `48px` × `48px` touch targets across [`.voice-ptt-btn`](../../src/style.css#L2280), [`#voice-followup-card button`](../../src/style.css#L2485), and [`.voice-followup-btn`](../../src/style.css#L2490). Controller states in [`STATUS_BADGE_META`](../../src/voice_controller.ts#L95) pair colorblind-safe Okabe-Ito accents (Blue `#0072B2`, Orange `#D55E00`, Yellow `#F0E442`, Purple `#CC79A7`) with distinct border styles and explicit text badges (`[MIC READY]`, `[LISTENING]`, `⏳ [PROCESSING]`, `[FOLLOW-UP]`, `[APPLIED]`, `[ERROR]`, `[VOICE UNAVAILABLE]`), and [`@media (prefers-reduced-motion: reduce)`](../../src/style.css#L2369) disables the listening pulse animation.
 -   **Screenshot View**: Rendered using standard HTML tables with a monospace font (`Courier New`/`monospace`) to ensure perfect alignment when users take screenshots on different mobile devices.
 -   **Over History (U1 & U2)**: 
     *   **U1 (Main Screen)**: A collapsible list displays completed overs. Clicking an over expands it to show ball-by-ball details using event delegation to handle clicks efficiently.
@@ -235,6 +261,13 @@ The test suite runs in Node.js using `ts-node` to execute TypeScript assertions 
     *   Minification/unminification of historical over and stat data.
     *   Plaintext scorecard text generation and one-click copy.
     *   Umpire God Mode lossless merging, synthetic over reconciliation, 4-layer spectator lockout, and live-sync bootstrap.
+-   **Push-to-Talk Voice Scoring Tests ([`test/voice_test_cases.ts`](../../test/voice_test_cases.ts#L344))**: Invoked from [`test/test_cases.ts`](../../test/test_cases.ts#L7032-L7033) (`runVoiceTests()`, Tests `114–119`), utilizing [`setVoiceRecognitionFactory()`](../../src/voice_controller.ts#L770) to inject a mock Web Speech recognition harness and verify:
+    *   Ball-by-ball utterance parsing and real reducer state integration ([`Test 114`](../../test/voice_test_cases.ts#L347)).
+    *   Follow-up state machine, wide/no-ball/run-out ambiguity, low-confidence gating, and cancellation ([`Test 115`](../../test/voice_test_cases.ts#L670)).
+    *   `NEXT_BATTER` / `NEXT_BOWLER` transitions, ICC Clause 12/13 quotas/relaxation, and fingerprint-based stale invalidation ([`Test 116`](../../test/voice_test_cases.ts#L1255)).
+    *   Mocked Web Speech push-to-talk DOM lifecycle, `captureSessionId` race guards, and error states ([`Test 117`](../../test/voice_test_cases.ts#L1527)).
+    *   4-layer spectator lockout, mid-session umpire demotion, and unsupported-browser degradation ([`Test 118`](../../test/voice_test_cases.ts#L1744)).
+    *   Static audits for zero external APIs/dependencies, HTML placement, `48px` touch targets, and colorblind accessibility ([`Test 119`](../../test/voice_test_cases.ts#L1845)).
 
 ---
 
@@ -271,7 +304,7 @@ To track history and progress, the following major refactorings have been succes
     *   Fixed 6th-ball bye delivery pipeline to rotate physical runs before checking over completion.
     *   Fixed run out delivery pipeline to rotate strike for surviving batsman when odd extra runs are completed before dismissal.
     *   Fixed dismissal ordering in `ADD_WICKET` and `executeRunOutWicket` to record the out batsman in `outBatsmen` prior to all-out innings termination.
-    *   Fixed winning margin calculations in [`updateUI`](../../src/ui.ts#L1109) for Single Batsman play.
+    *   Fixed winning margin calculations in [`updateUI`](../../src/ui.ts#L1112) for Single Batsman play.
     *   Added automated unit tests 35-41 in [`test/test_cases.ts`](../../test/test_cases.ts#L1066-L1268).
 
 5.  **Cricket Scoring Domain Enhancements & Accessibility**:
@@ -282,14 +315,14 @@ To track history and progress, the following major refactorings have been succes
     *   Separated bowler conceded runs from fielding byes on No-Balls (Law 21.18).
     *   Added early declaration / forfeit / force end innings support (`FORCE_END_INNINGS`).
     *   Enforced red-green color blindness accessibility with double encoding (solid border + background tint + `[STRIKER]` badge text).
-    *   Added Plaintext Scorecard generator ([`generateTextSummary`](../../src/ui.ts#L1668)) with one-click clipboard copying.
+    *   Added Plaintext Scorecard generator ([`generateTextSummary`](../../src/ui.ts#L1672)) with one-click clipboard copying.
     *   Added automated unit tests 42-50 in [`test/test_cases.ts`](../../test/test_cases.ts#L1270-L1560).
 
 6.  **User Feedback & Diagnostic Bug Reporting Mechanism**:
     *   Implemented an in-memory runtime error ring buffer ([`recordRuntimeError`](../../src/feedback.ts#L21-L65)) listening to `window.error` and `window.unhandledrejection`.
     *   Added structured Markdown diagnostic report generator ([`generateBugReportMarkdown`](../../src/feedback.ts#L107-L240)) that compiles user descriptions, match state figures (active striker/non-striker, bowler maidens/econ, FOW, extras), minified state JSON, and LZString permalink.
     *   Added interactive modal dialog (`#feedbackModal`) with real-time diagnostic preview accordion, one-click clipboard copy ([`copyBugReportToClipboard`](../../src/feedback.ts#L245-L276)), and pre-filled GitHub issue URL builder ([`getGitHubIssueUrl`](../../src/feedback.ts#L281-L294)).
-    *   Added header "Feedback / Bug" button and modal bindings in [`index.html:L58`](../../index.html#L58) and [`src/ui.ts:L1744-L1795`](../../src/ui.ts#L1744-L1795).
+    *   Added header "Feedback / Bug" button and modal bindings in [`index.html:L58`](../../index.html#L58) and [`src/ui.ts:L1748-L1799`](../../src/ui.ts#L1748-L1799).
     *   Added automated unit tests 51-53 in [`test/test_cases.ts:L1562-L1684`](../../test/test_cases.ts#L1562-L1684).
 
 7.  **Real-Time Multi-Reader Live State Sync & 1-Year Retention**:
@@ -304,12 +337,12 @@ To track history and progress, the following major refactorings have been succes
 8.  **Universal Zero-Dependency Modal Controller, WAI-ARIA Focus Management & Body Scroll Lock Cleanup**:
     *   Implemented [`src/modal.ts`](../../src/modal.ts#L1) providing [`openModal()`](../../src/modal.ts#L30), [`closeModal()`](../../src/modal.ts#L131), and [`cleanupModalScrollLock()`](../../src/modal.ts#L89) with native backdrop lifecycle management, keyboard/click dismissal, and automatic fallback when Bootstrap CDN fails.
     *   Guarantees W3C WAI-ARIA accessibility by actively blurring focused descendants before applying `aria-hidden="true"` and restoring focus to triggering elements upon dismissal.
-    *   Provides idempotent body scroll unlocking via [`cleanupModalScrollLock()`](../../src/modal.ts#L89) which removes `.modal-open` class, purges inline scroll locks (`overflow`, `overflowX`, `overflowY`, `paddingRight`, `marginRight`) from `document.body` and `document.documentElement`, and purges orphaned backdrops. Defensively integrated across modal dismissal paths, Escape handlers, and UI render cycles ([`updateUI()`](../../src/ui.ts#L1109), [`initUI()`](../../src/ui.ts#L162), [`startNextInnings()`](../../src/ui.ts#L1917), [`resetMatch()`](../../src/ui.ts#L1924)) to prevent mobile touch/scroll freezing on innings transitions.
+    *   Provides idempotent body scroll unlocking via [`cleanupModalScrollLock()`](../../src/modal.ts#L89) which removes `.modal-open` class, purges inline scroll locks (`overflow`, `overflowX`, `overflowY`, `paddingRight`, `marginRight`) from `document.body` and `document.documentElement`, and purges orphaned backdrops. Defensively integrated across modal dismissal paths, Escape handlers, and UI render cycles ([`updateUI()`](../../src/ui.ts#L1112), [`initUI()`](../../src/ui.ts#L163), [`startNextInnings()`](../../src/ui.ts#L1921), [`resetMatch()`](../../src/ui.ts#L1928)) to prevent mobile touch/scroll freezing on innings transitions.
 
 9.  **Standardized Release Management & Chained Semantic Deployment Architecture**:
     *   **Dynamic Timestamped Semantic Tagging (`v$yyyy.$mm.$nnn`)**: Authored [`src/version.ts`](../../src/version.ts#L1) defining [`APP_VERSION`](../../src/version.ts#L25), [`parseSemanticVersion()`](../../src/version.ts#L46), and [`getNextSemanticVersion()`](../../src/version.ts#L72) with automated rollover on year and month boundaries.
     *   **Release CLI Pipeline & Chained Pages Deployment**: Authored [`scripts/release.js`](../../scripts/release.js#L1) orchestrating doc-only skip gating ([`shouldCutRelease()`](../../scripts/release.js#L251)), pre-release unit test gates, commit history compilation, release highlights generation, cross-file version synchronization, and commit-before-tag ordering chained into reusable [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml#L1) from [`.github/workflows/release.yml`](../../.github/workflows/release.yml#L1).
-    *   **Persistent Footer Release Badge**: Created an interactive `#footer-release-badge` in [`index.html`](../../index.html#L957) and [`src/style.css`](../../src/style.css#L1745) featuring a live update indicator and version pill.
+    *   **Persistent Footer Release Badge**: Created an interactive `#footer-release-badge` in [`index.html`](../../index.html#L976) and [`src/style.css`](../../src/style.css#L1745) featuring a live update indicator and version pill.
     *   **Release Notes Modal View**: Implemented [`src/release_notes.ts`](../../src/release_notes.ts#L1) rendering `#releaseNotesModal` with categorized colorblind-safe badges (`[FEAT]`, `[FIX]`, `[DOCS]`, `[TEST]`, `[PERF]`), commit SHA links to GitHub, author attributions, and keyboard accessibility.
     *   **Developer & Multi-Agent Contributor Guidelines**: Authored [`CONTRIBUTING.md`](../../CONTRIBUTING.md#L1) and canonical [`AGENTS.md`](../../AGENTS.md#L1) (pointed to by [`GEMINI.md`](../../GEMINI.md#L1), [`CLAUDE.md`](../../CLAUDE.md#L1), and [`.github/copilot-instructions.md`](../../.github/copilot-instructions.md#L1)) standardizing bug reproduction from diagnostic payloads, Red-Green regression testing, pure reducer rules, and release execution.
 
@@ -318,6 +351,11 @@ To track history and progress, the following major refactorings have been succes
     *   **Modular UI & Live-Sync Bootstrap**: Authored [`src/god_mode.ts`](../../src/god_mode.ts#L1) ([`openGodModeModal()`](../../src/god_mode.ts#L272), [`applyGodModeModal()`](../../src/god_mode.ts#L308)) with strict pre-clamping validation, `[ERROR]` colorblind-safe feedback (`#D55E00`), `48px` touch targets, outgoing-player stat carry-over prevention, over-break/post-wicket slot preservation, automatic `UMPIRE` live-session initialization when jumping out of `SETUP`, immediate non-debounced sync flushing, and automatic 3D card unflipping when reopening `MATCH_OVER`.
     *   **4-Layer Spectator Security Lockout**: Enforced across CSS (`.spectator-locked #god-mode-btn, .spectator-locked #godModeModal`), runtime DOM synchronization ([`syncGodModeVisibility()`](../../src/god_mode.ts#L178)), programmatic guards in `openGodModeModal()` / `applyGodModeModal()`, and automatic modal teardown on mid-edit umpire takeover demotion ([`demoteUmpireToSpectator()`](../../src/sync.ts#L385)).
     *   **Automated Regression Coverage**: Verified by Tests 105–113 in [`test/test_cases.ts`](../../test/test_cases.ts#L5333) and [`test/test_cases.ts`](../../test/test_cases.ts#L6199).
+
+11. **Push-to-Talk Umpire Voice Scoring (`src/voice_parser.ts` & `src/voice_controller.ts`)**:
+    *   **Zero-DOM Deterministic Parser**: Implemented [`src/voice_parser.ts`](../../src/voice_parser.ts#L1) ([`parseVoiceUtterance()`](../../src/voice_parser.ts#L1753), [`interpretVoiceAlternatives()`](../../src/voice_parser.ts#L3003), [`resolveVoiceFollowUpUtterance()`](../../src/voice_parser.ts#L1891), [`resolveVoiceFollowUpSelection()`](../../src/voice_parser.ts#L2603), [`evaluatePostDeliveryFollowUp()`](../../src/voice_parser.ts#L3056)) supporting runs, dots, wides, no-balls, byes, leg-byes, standard dismissals, run-outs, and batter/bowler selection with zero paid external services or `GameState` schema changes.
+    *   **Push-to-Talk Controller & Inline Accessibility**: Authored [`src/voice_controller.ts`](../../src/voice_controller.ts#L1) driving [`#voice-scoring-panel`](../../index.html#L298) above [`#controls-section`](../../index.html#L317) with `48px` touch targets, colorblind-safe status badges, `prefers-reduced-motion` support, [`buildStateFingerprint()`](../../src/voice_parser.ts#L531) stale follow-up invalidation, `captureSessionId` race protection, and 4-layer spectator lockout integrated with [`initUI()`](../../src/ui.ts#L167), [`checkControlsState()`](../../src/ui.ts#L1406), [`resetMatch()`](../../src/ui.ts#L1931), and `onUmpireDemoted` ([`src/ui.ts#L204`](../../src/ui.ts#L204)).
+    *   **Automated Regression Coverage**: Verified by Tests `114–119` in [`test/voice_test_cases.ts`](../../test/voice_test_cases.ts#L344).
 
 ---
 
@@ -365,7 +403,7 @@ The state machine, scoring reducer ([`src/reducer.ts`](../../src/reducer.ts#L1))
 3. **Scoring & Strike Rotation (Clause 18 & 19)**: Odd completed physical runs (1, 3, 5) swap striker and non-striker. Boundary 4s and 6s accrue directly to the striker and team score.
 4. **No Balls (Clause 21)**: 1 penalty run charged against the bowler; delivery is not counted towards over legal balls; counts as a ball faced for the batsman. Free Hits (Clause 21.19) are **not implemented** — the app does not track free-hit state, so the scorer must apply the dismissal restriction manually.
 5. **Wides & Extras (Clause 22 & 23)**: Wides incur a 1-run penalty charged to bowler and must be re-bowled. Byes and Leg Byes count as legal deliveries for both bowler and batsman but do not penalize bowler conceded runs (MCC Law 21.18 separation).
-6. **Dismissals (Clauses 31–39)**: The v2 projection engine models the full set of dismissal kinds ([`DismissalKind`](../../src/v2/types.ts#L12)) and withholds bowler credit for those not credited to the bowler. The v1 scoring UI distinguishes only a generic wicket from a Run Out (with explicit striker vs non-striker attribution and completed runs); it does not ask which specific mode of dismissal occurred.
+6. **Dismissals (Clauses 31–39)**: The v2 projection engine models the full set of dismissal kinds ([`DismissalKind`](../../src/v2/types.ts#L12)) and withholds bowler credit for those not credited to the bowler. The manual v1 keypad distinguishes only a generic wicket from a Run Out (with explicit striker vs non-striker attribution and completed runs) without prompting for the specific mode of dismissal. Push-to-Talk Voice Scoring ([`VoiceStandardDismissalKind`](../../src/voice_parser.ts#L4), [`parseVoiceUtterance()`](../../src/voice_parser.ts#L1753)) recognizes and prompts for specific standard dismissal kinds (`bowled`, `caught`, `lbw`, `stumped`, `hitwicket`) before dispatching [`ADD_WICKET`](../../src/reducer.ts#L153), while v1 `GameState` / `overLog` continues storing generic `'W'` for standard dismissals vs `'runout'`.
 7. **Match Conclusion & Tie Resolution (Clause 16)**: Win by runs/wickets and second innings target tracking. A tie is reported as a tie; **Super Over provisions, Duckworth-Lewis-Stern and reserve days are not implemented.**
 
 ### Clauses Deliberately Not Implemented
@@ -379,22 +417,22 @@ is the authoritative record of coverage.
 
 ## 12. Final Scorecard Visual Analytics & Match Conclusion Integration
 
-To deliver a comprehensive broadcast-style post-match summary, the final scorecard view rendered by [`generateSummaryView()`](../../src/ui.ts#L754) integrates the v2 statistical projection and SVG visualization engines directly into `#innings-summaries`:
+To deliver a comprehensive broadcast-style post-match summary, the final scorecard view rendered by [`generateSummaryView()`](../../src/ui.ts#L757) integrates the v2 statistical projection and SVG visualization engines directly into `#innings-summaries`:
 
 1. **State Projection & Batting-First Resolution**:
    - [`getProjectionsFromGameState()`](../../src/v2/bridge.ts#L266) deterministically reconstructs [`DeliveryEvent`](../../src/v2/types.ts#L33) event streams for both innings.
    - Accurately resolves `t1BattedFirst` when both teams hold archived innings upon match conclusion ([`src/v2/bridge.ts#L284-L295`](../../src/v2/bridge.ts#L284-L295)) by referencing `match.currentBattingTeam` relative to `match.currentInnings`.
 
 2. **Match Conclusion & Result Banner**:
-   - Renders a prominent victory banner (`.scorecard-match-result-banner` in [`src/ui.ts#L765`](../../src/ui.ts#L765) and [`src/style.css#L2160`](../../src/style.css#L2160)) atop the scorecard whenever `match.matchOver` or `phase === 'MATCH_OVER'`.
+   - Renders a prominent victory banner (`.scorecard-match-result-banner` in [`src/ui.ts#L768`](../../src/ui.ts#L768) and [`src/style.css#L2160`](../../src/style.css#L2160)) atop the scorecard whenever `match.matchOver` or `phase === 'MATCH_OVER'`.
    - Adheres to colorblind accessibility standards using primary high-contrast styling and explicit textual win outcomes.
 
 3. **Match Trajectory Worm Chart**:
-   - Embeds a comparative multi-innings Worm Chart SVG (`.scorecard-worm-section` in [`src/ui.ts#L774`](../../src/ui.ts#L774)) generated by [`renderWormChartSVG()`](../../src/v2/charts.ts#L23).
+   - Embeds a comparative multi-innings Worm Chart SVG (`.scorecard-worm-section` in [`src/ui.ts#L777`](../../src/ui.ts#L777)) generated by [`renderWormChartSVG()`](../../src/v2/charts.ts#L23).
    - Plots cumulative scoring curves with Paul Tol colorblind-safe palettes (Innings 1 Blue `#0072B2` solid vs Innings 2 Orange `#D55E00` dashed) and Fall-of-Wicket pinpoints.
 
 4. **Innings Telemetry & Run-Rate Metrics**:
-   - Displays a responsive metric grid (`.scorecard-telemetry-grid` in [`src/ui.ts#L806`](../../src/ui.ts#L806) and [`src/style.css#L2213`](../../src/style.css#L2213)) for each innings:
+   - Displays a responsive metric grid (`.scorecard-telemetry-grid` in [`src/ui.ts#L809`](../../src/ui.ts#L809) and [`src/style.css#L2213`](../../src/style.css#L2213)) for each innings:
      - **Run Rate**: Calculated run rate per 6 legal balls.
      - **Boundaries**: Total 4s and 6s counts alongside cumulative boundary run contribution.
      - **Extras**: Total extras conceded across wides, no-balls, byes, and leg-byes.

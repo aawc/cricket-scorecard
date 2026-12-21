@@ -89,8 +89,8 @@ All identified defects have been fixed in [`src/reducer.ts`](../../src/reducer.t
 
 ### 6. Incorrect Winning Margin in Match Status Display for Single Batsman Mode
 - **Severity**: `[LOW]`
-- **Affected Component**: [`src/ui.ts`](../../src/ui.ts#L1290-L1301)
-- **Primary Symbol**: [`updateUI`](../../src/ui.ts#L1109)
+- **Affected Component**: [`src/ui.ts`](../../src/ui.ts#L1293-L1304)
+- **Primary Symbol**: [`updateUI`](../../src/ui.ts#L1112)
 - **Root Cause**:
   Line 735 hardcoded `totalPlayers - 1 - live.wickets` for the winning wicket margin, assuming standard 2-batsman play where maximum wickets equals `totalPlayers - 1`. In Single Batsman mode, maximum wickets equals `totalPlayers`, causing the UI to report 1 fewer winning wicket than actual.
 - **Resolution**:
@@ -179,7 +179,7 @@ All tests passed!
 ### 7. Decentralized Versioning & Release Management Automation
 - **Severity**: `[MEDIUM]`
 - **Status**: `[PASS]` Resolved & Verified (Tests 73-77)
-- **Affected Components**: [`src/version.ts`](../../src/version.ts#L1), [`src/release_notes.ts`](../../src/release_notes.ts#L1), [`scripts/release.js`](../../scripts/release.js#L1), [`src/feedback.ts`](../../src/feedback.ts#L1), [`index.html`](../../index.html#L957), [`src/style.css`](../../src/style.css#L1745)
+- **Affected Components**: [`src/version.ts`](../../src/version.ts#L1), [`src/release_notes.ts`](../../src/release_notes.ts#L1), [`scripts/release.js`](../../scripts/release.js#L1), [`src/feedback.ts`](../../src/feedback.ts#L1), [`index.html`](../../index.html#L976), [`src/style.css`](../../src/style.css#L1745)
 - **Root Cause**:
   1. Version numbers were manually updated and hardcoded across disconnected files (`index.html`, `public/sw.js`, `src/feedback.ts`, `package.json`).
   2. The application lacked a standardized timestamped semantic tagging scheme (`v$yyyy.$mm.$nnn`) and automated repository tag generation/push mechanism.
@@ -197,7 +197,7 @@ All tests passed!
 ### 8. Empty Batsman Dropdown during Innings Break & Missing 2nd Innings Start Controls
 - **Severity**: `[HIGH]`
 - **Status**: `[PASS]` Resolved & Verified (Test 81)
-- **Affected Components**: [`src/ui.ts`](../../src/ui.ts#L982), [`src/ui.ts`](../../src/ui.ts#L1163), [`src/ui.ts`](../../src/ui.ts#L1441), [`src/ui.ts`](../../src/ui.ts#L1917), [`index.html`](../../index.html#L194), [`src/style.css`](../../src/style.css#L645)
+- **Affected Components**: [`src/ui.ts`](../../src/ui.ts#L985), [`src/ui.ts`](../../src/ui.ts#L1166), [`src/ui.ts`](../../src/ui.ts#L1445), [`src/ui.ts`](../../src/ui.ts#L1921), [`index.html`](../../index.html#L194), [`src/style.css`](../../src/style.css#L645)
 - **Diagnostic Context**:
   - Bug Report: 2026-09-09T02:05:42.934Z | App Version `v20260908-004`
   - Feedback: "After the first team got all out, there were no batsmen left to select. Expected: show batsmen from the second team in the drop-down."
@@ -209,10 +209,10 @@ All tests passed!
   4. In `generateScorecardSummary()`, `liveInnings` was rendered alongside archived Innings 1 during `INNINGS_BREAK`, causing duplicate summary display.
 - **Resolution**:
   1. Added an interactive `#innings-break-banner` in [`index.html`](../../index.html#L194) and [`src/style.css`](../../src/style.css#L645) displaying the match target, chasing team requirement, and a prominent `▶ Start 2nd Innings` button (`#start-next-innings-btn`).
-  2. Implemented and exported [`startNextInnings()`](../../src/ui.ts#L1917) in `src/ui.ts` which dispatches `START_NEXT_INNINGS` to transition the state machine to `PLAYING_INNINGS`, advance `currentInnings` to 2, flip `currentBattingTeam` to the chasing team, reset `liveInnings`, and clear `outBatsmen`.
-  3. Updated `checkControlsState()` in [`src/ui.ts`](../../src/ui.ts#L1441) to lock keypad scoring controls and player dropdowns during `INNINGS_BREAK` while keeping `start-next-innings-btn` and `undo-btn` enabled (with spectator mode locks).
-  4. Updated `populateDropdown` handling during `INNINGS_BREAK` in [`src/ui.ts`](../../src/ui.ts#L1163) to prompt "Innings Break - Click 'Start 2nd Innings'".
-  5. Updated `generateSummaryView()` in [`src/ui.ts`](../../src/ui.ts#L982) to prevent duplicate innings rendering during `INNINGS_BREAK`.
+  2. Implemented and exported [`startNextInnings()`](../../src/ui.ts#L1921) in `src/ui.ts` which dispatches `START_NEXT_INNINGS` to transition the state machine to `PLAYING_INNINGS`, advance `currentInnings` to 2, flip `currentBattingTeam` to the chasing team, reset `liveInnings`, and clear `outBatsmen`.
+  3. Updated `checkControlsState()` in [`src/ui.ts`](../../src/ui.ts#L1445) to lock keypad scoring controls and player dropdowns during `INNINGS_BREAK` while keeping `start-next-innings-btn` and `undo-btn` enabled (with spectator mode locks).
+  4. Updated `populateDropdown` handling during `INNINGS_BREAK` in [`src/ui.ts`](../../src/ui.ts#L1166) to prompt "Innings Break - Click 'Start 2nd Innings'".
+  5. Updated `generateSummaryView()` in [`src/ui.ts`](../../src/ui.ts#L985) to prevent duplicate innings rendering during `INNINGS_BREAK`.
 - **Verification**: `[PASS]` Verified by automated Test 81 in [`test/test_cases.ts`](../../test/test_cases.ts#L2882) reproducing the exact bug report state payload and asserting banner visibility, control locking, clean 2nd innings transition, and player dropdown population for both teams.
 
 ---
@@ -242,11 +242,11 @@ All tests passed!
 ### 10. Multi-Device Umpire Link Resumption State Loss & Cloud Overwrite
 - **Severity**: `[CRITICAL]`
 - **Status**: `[PASS]` Resolved & Verified (Test 83)
-- **Affected Components**: [`src/sync.ts`](../../src/sync.ts#L622), [`src/ui.ts`](../../src/ui.ts#L215)
+- **Affected Components**: [`src/sync.ts`](../../src/sync.ts#L622), [`src/ui.ts`](../../src/ui.ts#L218)
 - **Diagnostic Context**:
   - Bug Report / Problem: Opening an umpire link (e.g. `https://varun.khaneja.org/cricket-scorecard/?live=m_qo74hk3a&key=k_4cpigb3r8o2x4i9w`) on a new device does not resume the existing match state, shows the blank "Start Match" setup form, and overwrites the remote match data with the blank state.
 - **Root Cause**:
-  1. **Premature `startLiveSession()` on Page Load** ([`src/ui.ts#L215`](../../src/ui.ts#L215)): When `liveParams.matchId && liveParams.writeKey` were detected in URL parameters during `init()`, the app invoked `startLiveSession(gameState, liveParams.matchId, liveParams.writeKey)`. On a new device or fresh browser session without existing `localStorage`, `gameState` is the blank initial setup state (`matchStarted: false`).
+  1. **Premature `startLiveSession()` on Page Load** ([`src/ui.ts#L218`](../../src/ui.ts#L218)): When `liveParams.matchId && liveParams.writeKey` were detected in URL parameters during `init()`, the app invoked `startLiveSession(gameState, liveParams.matchId, liveParams.writeKey)`. On a new device or fresh browser session without existing `localStorage`, `gameState` is the blank initial setup state (`matchStarted: false`).
   2. **Remote Cloud Overwrite**: `startLiveSession()` immediately pushed the local state via `syncStateIfLive(state, true)`, permanently overwriting the live cloud storage packet with the unstarted blank state.
   3. **Missing Umpire Remote State Hydration**: There was no dedicated mechanism to fetch the remote `LiveMatchPacket`, verify write key authorization (`hashWriteKey(writeKey) === packet.writeKeyHash`), unminify and hydrate the match state into local `gameState` and `localStorage`, and synchronize sequence numbers before allowing new scoring actions.
 - **Resolution**:
@@ -258,7 +258,7 @@ All tests passed!
      - Updates `currentLiveSession` with `role: 'UMPIRE'`, `seq: packet.seq`, `status: 'SYNCED'`, and timestamp metadata.
      - Hydrates `localStorage` keys (`cricket_scorecard_state`, `activeLiveMatchId`, `liveWriteKey_${matchId}`) so page reloads on the new device maintain scoring credentials.
      - Invokes `onStateLoaded(decompressed)` callback to hydrate UI.
-  2. Updated `init()` in [`src/ui.ts`](../../src/ui.ts#L215) to invoke `resumeUmpireSession` when `liveParams.matchId && liveParams.writeKey` are present in the URL, updating `gameState`, unhiding scoreboard/flip-container, applying saved theme, and re-rendering UI without pushing unstarted state.
+  2. Updated `init()` in [`src/ui.ts`](../../src/ui.ts#L218) to invoke `resumeUmpireSession` when `liveParams.matchId && liveParams.writeKey` are present in the URL, updating `gameState`, unhiding scoreboard/flip-container, applying saved theme, and re-rendering UI without pushing unstarted state.
 - **Verification**: `[PASS]` Verified by automated Test 83 in [`test/test_cases.ts`](../../test/test_cases.ts#L3119) creating a match on Device 1, simulating Device 2 with blank state/cleared storage, verifying unauthorized write key rejection, verifying authorized resumption and state hydration (16/1 in 1.3 ov), asserting cloud packet is never overwritten with blank state, scoring 4 runs on Device 2, and verifying cloud packet synchronization with sequence number 3.
 
 ---
@@ -266,7 +266,7 @@ All tests passed!
 ### 11. Single-Umpire Role Enforcement & Automatic Demotion to Spectator
 - **Severity**: `[HIGH]`
 - **Status**: `[PASS]` Resolved & Verified (Test 84)
-- **Affected Components**: [`src/sync.ts`](../../src/sync.ts#L385), [`src/ui.ts`](../../src/ui.ts#L200)
+- **Affected Components**: [`src/sync.ts`](../../src/sync.ts#L385), [`src/ui.ts`](../../src/ui.ts#L202)
 - **Requirement / Problem**:
   - The live sync architecture requires strict single-writer enforcement (only 1 active Umpire per match). If an umpire link is opened in a new window, browser tab, or second device, the previous umpire session must automatically detect the takeover, revoke its write credentials, transition to Spectator mode, lock scoring controls, and continue receiving real-time live score updates.
 - **Resolution**:
@@ -305,19 +305,19 @@ All tests passed!
 ### 13. Projected Total Calculation Mismatch & Innings Total Overs Display
 - **Severity**: `[HIGH]`
 - **Status**: `[PASS]` Resolved & Verified (Test 91)
-- **Affected Components**: [`src/v2/stats.ts`](../../src/v2/stats.ts#L512), [`src/v2/types.ts`](../../src/v2/types.ts#L122), [`src/ui.ts`](../../src/ui.ts#L1068), [`src/v2/export.ts`](../../src/v2/export.ts#L27)
+- **Affected Components**: [`src/v2/stats.ts`](../../src/v2/stats.ts#L512), [`src/v2/types.ts`](../../src/v2/types.ts#L122), [`src/ui.ts`](../../src/ui.ts#L1071), [`src/v2/export.ts`](../../src/v2/export.ts#L27)
 - **Diagnostic Context**:
   - Bug Report / Problem:
     1. Projected Total in the Analytics telemetry card was displaying completely inflated numbers (e.g. 121 in a 4-over match where the team was 58/1 in 3.5 overs).
     2. Scoreboard header and summary cards displayed current overs without indicating total overs in the innings (e.g. `Overs: 3.5` instead of `Overs: 3.5 / 4`).
 - **Root Cause Analysis**:
-  1. **Hardcoded Projected Total Reference**: In [`src/ui.ts#L1068`](../../src/ui.ts#L1068), the telemetry stat card displayed `activeInngs.projectedScores.at8Overs` regardless of match settings (`oversPerInnings`). In a 4-over match at CRR 15.13 rpo, it computed `15.13 * 8 = 121` instead of `15.13 * 4 = 61`.
+  1. **Hardcoded Projected Total Reference**: In [`src/ui.ts#L1071`](../../src/ui.ts#L1071), the telemetry stat card displayed `activeInngs.projectedScores.at8Overs` regardless of match settings (`oversPerInnings`). In a 4-over match at CRR 15.13 rpo, it computed `15.13 * 8 = 121` instead of `15.13 * 4 = 61`.
   2. **Missing Match Total Overs in Inngs Projections**: `projectedScores` lacked a dynamic `totalOvers` field calculated as $\text{round}(\text{CRR} \times \text{oversPerInnings})$, and `InningsProjection` omitted `oversPerInnings`.
-  3. **Overs Text Formatting**: In [`src/ui.ts#L1119`](../../src/ui.ts#L1119), `oversDisplay.textContent` set `Overs: ${overs}.${balls}` without showing ` / ${totalOvers}`.
+  3. **Overs Text Formatting**: In [`src/ui.ts#L1122`](../../src/ui.ts#L1122), `oversDisplay.textContent` set `Overs: ${overs}.${balls}` without showing ` / ${totalOvers}`.
 - **Resolution**:
   1. Updated `projectInnings()` in [`src/v2/stats.ts`](../../src/v2/stats.ts#L512) to compute dynamic `totalOvers` projection: `isCompleted ? totalScore : (legalBalls > 0 ? Math.round(crr * oversPerInnings) : 0)`, and added `oversPerInnings` to `InningsProjection`.
-  2. Updated `renderVisualAnalytics()` in [`src/ui.ts`](../../src/ui.ts#L1068) to display `Projected Total (${gameState.settings.oversPerInnings} ov)` and bind `activeInngs.projectedScores.totalOvers`.
-  3. Updated `updateUI()` and `generateSummaryView()` in [`src/ui.ts`](../../src/ui.ts#L1119) to format overs as `Overs: ${overs}.${balls} / ${totalOvers}` and `(${overs}.${balls} / ${totalOvers} ov)`.
+  2. Updated `renderVisualAnalytics()` in [`src/ui.ts`](../../src/ui.ts#L1071) to display `Projected Total (${gameState.settings.oversPerInnings} ov)` and bind `activeInngs.projectedScores.totalOvers`.
+  3. Updated `updateUI()` and `generateSummaryView()` in [`src/ui.ts`](../../src/ui.ts#L1122) to format overs as `Overs: ${overs}.${balls} / ${totalOvers}` and `(${overs}.${balls} / ${totalOvers} ov)`.
   4. Updated monospace scorecard export in [`src/v2/export.ts`](../../src/v2/export.ts#L27) to output `(${inngs.oversFormatted} / ${inngs.oversPerInnings} ov)`.
 - **Verification**: `[PASS]` Verified by automated Test 91 in [`test/v2_test_cases.ts`](../../test/v2_test_cases.ts#L378) asserting `oversPerInnings === 4`, `projectedScores.totalOvers === 61`, zero-ball edge case safety, and monospace scorecard format.
 
@@ -326,7 +326,7 @@ All tests passed!
 ### 14. Wide + Bye Run Attribution Loss, Duplicated Partnership Batsman & Manhattan Colour Ambiguity
 - **Severity**: `[HIGH]`
 - **Status**: `[PASS]` Resolved & Verified (Test 92)
-- **Affected Components**: [`src/v2/bridge.ts`](../../src/v2/bridge.ts#L148), [`src/v2/stats.ts`](../../src/v2/stats.ts#L311), [`src/v2/charts.ts`](../../src/v2/charts.ts#L154), [`src/ui.ts`](../../src/ui.ts#L1068)
+- **Affected Components**: [`src/v2/bridge.ts`](../../src/v2/bridge.ts#L148), [`src/v2/stats.ts`](../../src/v2/stats.ts#L311), [`src/v2/charts.ts`](../../src/v2/charts.ts#L154), [`src/ui.ts`](../../src/ui.ts#L1071)
 - **Diagnostic Context**:
   - Reported state: `29 / 1` in `1.1 / 4` overs, 2nd innings, extras `wd 1, by 4`.
   - Bug Report / Problem:
@@ -363,7 +363,7 @@ All tests passed!
      | Orange | `#D55E00` | `15+ runs` |
      | Magenta pin marked `W` | `#CC79A7` | Wicket |
 
-  6. Shortened the telemetry label to `Projected (N ov)` in [`src/ui.ts`](../../src/ui.ts#L1068).
+  6. Shortened the telemetry label to `Projected (N ov)` in [`src/ui.ts`](../../src/ui.ts#L1071).
 - **Verification**: `[PASS]` Verified by automated Test 92 in [`test/v2_test_cases.ts`](../../test/v2_test_cases.ts#L427), which replays the reported payload and asserts `29/1` in `1.1` overs, extras `total 5 / wides 1 / byes 4`, a single `D` & `C` partnership of 29 runs off 7 balls, bowler figures `0.1-0-5-1`, the `wd+4b` notation round-trip, and the presence of every Manhattan legend token.
   - Red-state evidence (fixes reverted via `git stash`): Test 92 reported `Expected 29/1 in 1.1 ov, got: 28 1 1.1`, and the emitted Manhattan SVG contained both a 24-run bar and a wicket pin rendered `fill="#D55E00"`.
 
@@ -392,12 +392,12 @@ All tests passed!
 ### 16. Mid-Innings Batsman Replacement Corrupting Active Flags & Scorecard Attribution
 - **Severity**: `[HIGH]`
 - **Status**: `[PASS]` Resolved & Verified (Tests 96, 97, 98, 99)
-- **Affected Components**: [`src/reducer.ts`](../../src/reducer.ts#L293), [`src/reducer.ts`](../../src/reducer.ts#L527), [`src/ui.ts`](../../src/ui.ts#L1459), [`src/storage.ts`](../../src/storage.ts#L662)
+- **Affected Components**: [`src/reducer.ts`](../../src/reducer.ts#L293), [`src/reducer.ts`](../../src/reducer.ts#L527), [`src/ui.ts`](../../src/ui.ts#L1463), [`src/storage.ts`](../../src/storage.ts#L662)
 - **Diagnostic Context**:
   - Reported State: 2nd innings, `62 / 0` in `2.2 / 6` overs (Target: 60), completed overs: `2, 2, 2, 2, 3, 3` (Over 1), `6, 6, 6, 6, 6, 6` (Over 2), `6, 6` (Over 3). Slot 1 Batsman: `F` (19 runs, 5 balls), Slot 2 Batsman: `E` (39 runs, 7 balls), Fall of Wickets: None.
   - Problem Reported: Batsman `D` was listed on the scorecard with 4 runs off 2 balls (`active: true`), resulting in 3 batsmen batting and 2 simultaneous active strikers in an innings with 0 wickets fallen.
 - **Root Cause Analysis**:
-  1. **Unrestricted Batsman Dropdowns During Live Play**: In [`src/ui.ts#L1459`](../../src/ui.ts#L1459), `batsman1Select` and `batsman2Select` were left enabled (`disabled = false`) throughout the entire innings. Scorer selected `D` as opener, scored 2 deliveries (2, 2 = 4 runs), and then changed the dropdown from `D` to `F` mid-innings without a dismissal occurring.
+  1. **Unrestricted Batsman Dropdowns During Live Play**: In [`src/ui.ts#L1463`](../../src/ui.ts#L1463), `batsman1Select` and `batsman2Select` were left enabled (`disabled = false`) throughout the entire innings. Scorer selected `D` as opener, scored 2 deliveries (2, 2 = 4 runs), and then changed the dropdown from `D` to `F` mid-innings without a dismissal occurring.
   2. **Reducer Orphaned Active Batsman on Substitution**: [`src/reducer.ts#L293`](../../src/reducer.ts#L293) accepted `CHANGE_BATSMAN` without checking if deliveries had already been bowled. [`assignBatsmanToSlot`](../../src/reducer.ts#L527) assigned `F` to Slot 1 as active striker without setting `D.active = false`. `D` remained in `live.batsmen` with `active: true` alongside `F`, violating the single active striker invariant and creating a phantom 3rd batsman in a 0-wicket scorecard.
   3. **Unsanitized Deserialization**: [`src/storage.ts#L662`](../../src/storage.ts#L662) blindly trusted stored `v.a === 1` active flags across all batsmen, preserving corrupted dual-active flags on restore.
 - **Resolution**:
@@ -415,13 +415,13 @@ All tests passed!
 ### 17. Body Scroll Lock on Innings Break Modal Dismissal
 - **Severity**: `[HIGH]`
 - **Status**: `[PASS]` Resolved & Verified (Test 100)
-- **Affected Components**: [`src/modal.ts`](../../src/modal.ts#L89), [`src/modal.ts`](../../src/modal.ts#L131), [`src/ui.ts`](../../src/ui.ts#L169), [`src/ui.ts`](../../src/ui.ts#L1398), [`src/ui.ts`](../../src/ui.ts#L1919)
+- **Affected Components**: [`src/modal.ts`](../../src/modal.ts#L89), [`src/modal.ts`](../../src/modal.ts#L131), [`src/ui.ts`](../../src/ui.ts#L171), [`src/ui.ts`](../../src/ui.ts#L1401), [`src/ui.ts`](../../src/ui.ts#L1923)
 - **Diagnostic Context**:
   - Reported Environment: Android 10, Chrome 153.0.0.0 Mobile Safari/537.36 (Screen size: 443x824).
   - Reported State: 2nd innings, `0 / 0` in `0.0 / 6` overs (Target: 73).
   - User Feedback: *"Unable to scroll since innings change"*.
 - **Root Cause Analysis**:
-  1. **Bootstrap Modal ScrollBarHelper Inline Style Leak**: When 1st innings concludes (overs completed or all out), the state machine dispatches a `SHOW_ALERT` UI event (`"Innings Over! Max overs reached. Target set to: 73"`), which invokes [`showAlert`](../../src/ui.ts#L1513) and [`openModal`](../../src/modal.ts#L30). When Bootstrap 5 JS is active, `bootstrap.Modal.show()` sets `document.body.style.overflow = 'hidden'` and `document.body.style.paddingRight = '...'` to prevent page scrolling while the dialog is visible.
+  1. **Bootstrap Modal ScrollBarHelper Inline Style Leak**: When 1st innings concludes (overs completed or all out), the state machine dispatches a `SHOW_ALERT` UI event (`"Innings Over! Max overs reached. Target set to: 73"`), which invokes [`showAlert`](../../src/ui.ts#L1517) and [`openModal`](../../src/modal.ts#L30). When Bootstrap 5 JS is active, `bootstrap.Modal.show()` sets `document.body.style.overflow = 'hidden'` and `document.body.style.paddingRight = '...'` to prevent page scrolling while the dialog is visible.
   2. **Synchronous Transition Interruption in `closeModal`**: When the user dismissed the alert modal by clicking OK (`[data-bs-dismiss="modal"]`), [`closeModal`](../../src/modal.ts#L131) initiated Bootstrap's asynchronous `instance.hide()` and immediately invoked [`nativeHideModal`](../../src/modal.ts#L188) in the exact same millisecond. `nativeHideModal` set `modalEl.style.display = 'none'` and removed `.modal-backdrop` elements from the DOM synchronously. Because Bootstrap's backdrop and modal DOM elements were mutated and detached before Bootstrap's CSS fade transition finished, Bootstrap's internal transition callback was disrupted and `this._scrollBar.reset()` never executed.
   3. **Omitted Inline Overflow Purge**: [`nativeHideModal`](../../src/modal.ts#L188) only called `document.body.classList.remove('modal-open')`, but completely omitted resetting inline `document.body.style.overflow`, `document.body.style.paddingRight`, and `document.documentElement.style.overflow`. Consequently, `<body style="overflow: hidden; padding-right: ...;">` remained permanently applied to the DOM after entering the 2nd innings, locking all touch and mouse scroll gestures on mobile browsers.
 - **Resolution**:
@@ -434,7 +434,7 @@ All tests passed!
      - `document.documentElement.style.paddingRight = ''`
      - Purges all orphaned `.modal-backdrop` elements from the DOM.
   2. **Lifecycle & Event Interceptor Integration** ([`src/modal.ts#L131`](../../src/modal.ts#L131)): Integrated [`cleanupModalScrollLock`](../../src/modal.ts#L89) into [`closeModal`](../../src/modal.ts#L131), [`nativeHideModal`](../../src/modal.ts#L188), and global event listeners for Escape key and Bootstrap's `hidden.bs.modal` events in [`initModalSystem`](../../src/modal.ts#L203).
-  3. **UI State Invariant Healing** ([`src/ui.ts#L1398`](../../src/ui.ts#L1398)): Added defensive scroll lock cleanup on every [`updateUI`](../../src/ui.ts#L1109) render pass when no modals are open, as well as in [`startNextInnings`](../../src/ui.ts#L1917), [`resetMatch`](../../src/ui.ts#L1924), and [`initUI`](../../src/ui.ts#L162).
+  3. **UI State Invariant Healing** ([`src/ui.ts#L1401`](../../src/ui.ts#L1401)): Added defensive scroll lock cleanup on every [`updateUI`](../../src/ui.ts#L1112) render pass when no modals are open, as well as in [`startNextInnings`](../../src/ui.ts#L1921), [`resetMatch`](../../src/ui.ts#L1928), and [`initUI`](../../src/ui.ts#L163).
 - **Verification**: `[PASS]` Verified by automated Test 100 in [`test/test_cases.ts`](../../test/test_cases.ts#L4126):
   - Directly asserts `cleanupModalScrollLock()` clears inline styles and classes on `document.body` and `document.documentElement`.
   - Simulates a full 1st innings completion, alert dialog display with Bootstrap scroll lock simulation, modal dismissal, and confirms `document.body.style.overflow === ''` and `classList.contains('modal-open') === false` in Innings 2.

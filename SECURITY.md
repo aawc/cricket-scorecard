@@ -6,8 +6,8 @@ Currently, only the latest deployment on the `main` branch is actively maintaine
 
 | Version | Supported |
 | :--- | :--- |
-| Latest (`main` branch) | :white_check_mark: |
-| Older releases | :x: |
+| Latest (`main` branch) | `[PASS]` Supported |
+| Older releases | `[NO]` Unsupported |
 
 ## Security Audits & Technical Assessments
 
@@ -18,13 +18,27 @@ A comprehensive multi-agent security audit was performed evaluating offensive at
 
 The **Cricket Scorecard PWA** is a standalone static web application designed with security and privacy as core principles:
 
-1. **Zero Backend Data Collection**: All match data, player names, and configuration settings are stored entirely on your device within the browser's local storage (`localStorage`). No data is ever transmitted to external servers, databases, or analytics trackers.
-2. **Secure Permalink Sharing**: Match states shared via permalinks are encoded directly within the URL query parameters. No server-side session or link database is maintained.
+1. **Local-First Storage & Optional Zero-Cost Live Sync**: By default, all match data, player names, and configuration settings are persisted locally on your device in `localStorage` ([`saveState()`](src/storage.ts#L409), [`loadState()`](src/storage.ts#L431)), with zero analytics trackers or user accounts. When an umpire explicitly initiates Live Broadcast, match state is synchronized via [`src/sync.ts`](src/sync.ts#L1) to zero-cost serverless endpoints (Cloudflare Workers KV or Google Apps Script) protected by write-key verification ([`hashWriteKey()`](src/sync.ts#L37), currently 32-bit FNV-1a pending P0 remediation; see Finding RT-1 in [`docs/reports/SECURITY_AUDIT_REPORT.md`](docs/reports/SECURITY_AUDIT_REPORT.md#L28-L40)).
+2. **Secure Permalink Sharing**: Match states shared via permalinks are encoded directly within the URL query parameters (`?s=`). No server-side session or link database is maintained.
 3. **HTTPS & Offline PWA**: Hosted via GitHub Pages, the site enforces HTTPS encryption for all traffic and utilizes a local Service Worker (`sw.js`) to securely cache core assets for offline use.
-4. **External Dependencies**: The app relies strictly on verified, highly reputable CDNs for styling and interactivity:
-   - [Bootstrap 5](https://getbootstrap.com/) (CSS & JS Bundle via jsDelivr)
-   - [SortableJS](https://github.com/SortableJS/Sortable) (Drag and Drop via jsDelivr)
-   - [LZString](https://github.com/pieroxy/lz-string) (State Compression via cdnjs)
+4. **External & Embedded Dependencies**: The app relies on reputable CDNs in [`index.html`](index.html#L1) solely for UI layout, drag-and-drop rosters, and typography, while state compression is embedded locally:
+   - [Bootstrap 5](https://getbootstrap.com/) (CSS & JS Bundle via jsDelivr: [`index.html`](index.html#L8), [`index.html`](index.html#L991))
+   - [SortableJS](https://github.com/SortableJS/Sortable) (Drag and Drop via jsDelivr: [`index.html`](index.html#L993))
+   - [Google Fonts](https://fonts.google.com/) (Inter typeface: [`index.html`](index.html#L10-L12))
+   - **Embedded LZString Compression**: Implemented locally in [`src/storage.ts`](src/storage.ts#L5-L18) ([`lzCompressToEncodedURIComponent()`](src/storage.ts#L5), [`lzDecompressFromEncodedURIComponent()`](src/storage.ts#L10)) with zero external compression CDN dependencies.
+
+## Push-to-Talk Voice Scoring Privacy & Security
+
+The optional Umpire Push-to-Talk Voice Scoring console ([`src/voice_controller.ts`](src/voice_controller.ts#L914), [`src/voice_parser.ts`](src/voice_parser.ts#L1753)) is engineered to preserve offline privacy and strict spectator isolation:
+
+1. **User-Initiated Capture Only**: Microphone capture starts solely on explicit umpire tap (`#voice-ptt-btn`) with single-utterance mode (`recognition.continuous = false` in [`toggleVoicePushToTalk()`](src/voice_controller.ts#L991)). Capture aborts automatically when the browser tab is hidden (`visibilitychange === 'hidden'` in [`ensureVisibilityListener()`](src/voice_controller.ts#L652-L661)), when [`resetMatch()`](src/ui.ts#L1928) clears a match ([`src/ui.ts`](src/ui.ts#L1931)), or upon mid-session umpire demotion (`onUmpireDemoted` at [`src/ui.ts`](src/ui.ts#L204) calling [`abortVoiceCapture()`](src/voice_controller.ts#L799)).
+2. **Zero Paid AI Services / Local Parsing**: All cricket delivery interpretation executes deterministically on-device in [`parseVoiceUtterance()`](src/voice_parser.ts#L1753) with zero external AI APIs, zero API keys, and zero app-owned audio or transcript servers (verified statically by `Test 119` in [`test/voice_test_cases.ts`](test/voice_test_cases.ts#L1845)). When the user grants microphone permission, browser-native `SpeechRecognition` / `webkitSpeechRecognition` speech-to-text transcription is handled directly by the user's browser engine/vendor under its own privacy terms.
+3. **4-Layer Spectator Security Lockout**:
+   - **Layer 1 (CSS)**: `.spectator-locked` rules hide `#voice-scoring-panel`, `#voice-ptt-btn`, and `#voice-followup-card` ([`src/style.css`](src/style.css#L2558-L2563)).
+   - **Layer 2 (Runtime DOM)**: [`syncVoiceScoringVisibility()`](src/voice_controller.ts#L818) and [`renderVoiceUI()`](src/voice_controller.ts#L535) enforce `d-none`, `disabled`, and `aria-hidden="true"` in spectator sessions.
+   - **Layer 3 (Programmatic Guards)**: [`toggleVoicePushToTalk()`](src/voice_controller.ts#L932), [`handleVoiceRecognitionAlternatives()`](src/voice_controller.ts#L1135), and [`handleVoiceFollowUpAction()`](src/voice_controller.ts#L1165) reject execution and abort capture if a spectator session is active.
+   - **Layer 4 (Immediate Demotion Abort)**: Mid-session umpire takeover triggers [`abortVoiceCapture()`](src/voice_controller.ts#L799) via [`src/ui.ts`](src/ui.ts#L204) and [`ensureSyncListeners()`](src/voice_controller.ts#L646-L649).
+4. **Input & Rendering Hardening**: Transcript previews, status badges, feedback banners, and follow-up prompts/buttons are rendered exclusively via `.textContent` assignments in [`createFollowUpButton()`](src/voice_controller.ts#L325), [`renderFollowUpCard()`](src/voice_controller.ts#L336), and [`renderVoiceUI()`](src/voice_controller.ts#L581-L630) to prevent Cross-Site Scripting (XSS) from untrusted speech transcripts. Roster and player-name matching filters unsafe prototype keys ([`isUnsafeObjectKey()`](src/rules.ts#L218)) in [`matchPlayerName()`](src/voice_parser.ts#L671) and [`extractVoiceMatchContext()`](src/voice_parser.ts#L570).
 
 ## Reporting a Vulnerability
 

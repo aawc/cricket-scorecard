@@ -40,8 +40,9 @@ cricket-scorecard/
 │   │   ├── BUG_REPORT.md            # Historical bug audit & resolved issues ledger
 │   │   ├── IMPROVEMENTS_AND_ISSUES_REPORT.md # Feature roadmap & backlog ledger
 │   │   └── SECURITY_AUDIT_REPORT.md # Security audit, red-team analysis & hardening roadmap
-│   ├── guides/                      # Operational guides for developers & reporters
-│   │   └── BUG_REPORTING.md         # Diagnostic reproduction & bug reporting workflow
+│   ├── guides/                      # Operational guides for umpires, developers & reporters
+│   │   ├── BUG_REPORTING.md         # Diagnostic reproduction & bug reporting workflow
+│   │   └── VOICE_SCORING.md         # Push-to-talk umpire voice scoring guide, spoken grammar, and troubleshooting
 │   └── assets/                      # Media assets & icon generation notes
 │       └── FAVICON.md               # Favicon specifications and SVG design notes
 ├── public/                          # Static Web Assets & Offline Shell
@@ -68,6 +69,8 @@ cricket-scorecard/
 │   ├── types.ts                     # TypeScript domain interfaces & action types
 │   ├── ui.ts                        # DOM event controller, scoreboard & keypad bindings
 │   ├── version.ts                   # Semantic versioning authority (v$yyyy.$mm.$nnn)
+│   ├── voice_controller.ts          # Browser-native push-to-talk Web Speech API controller & inline UI
+│   ├── voice_parser.ts              # Pure deterministic spoken utterance parser & follow-up engine
 │   └── v2/                          # v2 Event-Sourced Domain & Analytics Modules
 │       ├── bridge.ts                # Legacy GameState <-> DeliveryEvent stream adapter
 │       ├── charts.ts                # Zero-dependency SVG Match Worm & Manhattan charts
@@ -78,7 +81,8 @@ cricket-scorecard/
 ├── test/                            # Automated Unit & Regression Test Suites
 │   ├── test.ts                      # Test harness & JSDOM test runner
 │   ├── test_cases.ts                # Core regression test cases (Tests 1–84, 94–103, 105–113)
-│   └── v2_test_cases.ts             # v2 Architecture, Analytics & Hygiene test suite (Tests 85–93, 104)
+│   ├── v2_test_cases.ts             # v2 Architecture, Analytics & Hygiene test suite (Tests 85–93, 104)
+│   └── voice_test_cases.ts          # Push-to-talk voice scoring parser, controller & accessibility suite
 ├── .gitignore                       # Git ignore patterns
 ├── .npmrc                           # Public npmjs.org registry pin for hermetic lockfiles
 ├── AGENTS.md                        # Canonical multi-agent developer guide & standing rules
@@ -110,7 +114,8 @@ Only fundamental repository-level configuration and entry-point files are permit
 - Pure state transitions belong exclusively in `src/reducer.ts`.
 - Modal interactions must use the universal modal manager in `src/modal.ts`.
 - Release version constants belong in `src/version.ts`.
-- No single file should exceed 2,000 lines; decouple large sub-systems into dedicated modules (e.g., `src/god_mode.ts`, `src/release_notes.ts`, `src/feedback.ts`).
+- Voice scoring logic is separated into pure zero-DOM utterance parsing (`src/voice_parser.ts`) and browser-native Web Speech UI orchestration (`src/voice_controller.ts`).
+- No single file should exceed 2,000 lines; decouple large sub-systems into dedicated modules (e.g., `src/god_mode.ts`, `src/release_notes.ts`, `src/feedback.ts`, `src/voice_parser.ts`, and `src/voice_controller.ts`).
 
 ### Rule 3: Cloud Integrations & Backend Services (`backend/`)
 - Serverless worker scripts, cloud configurations, and cloud deployment manifests MUST be placed under `backend/<provider-name>/` (e.g., `backend/cloudflare/`, `backend/google-apps-script/`).
@@ -122,7 +127,7 @@ All detailed documentation must be placed in appropriate subdirectories under `d
 - **`docs/rules/`**: Authoritative cricket rulebooks, official ICC Playing Conditions, and compliance matrices.
 - **`docs/deployment/`**: Cloud setup guides, hosting instructions, edge deployment manuals.
 - **`docs/reports/`**: Bug tracking ledgers, audit reports, improvement backlog trackers.
-- **`docs/guides/`**: Contributor workflows, diagnostic reproduction guides, bug reporting manuals.
+- **`docs/guides/`**: Contributor workflows, diagnostic reproduction guides, bug reporting manuals (e.g., `docs/guides/BUG_REPORTING.md`), and operational feature guides (e.g., `docs/guides/VOICE_SCORING.md`).
 - **`docs/assets/`**: Design references, icon specifications, typography rules.
 
 ### Rule 5: Automation & Build Scripts (`scripts/`)
@@ -131,4 +136,4 @@ All detailed documentation must be placed in appropriate subdirectories under `d
 
 ### Rule 6: Test Suite Organization (`test/`)
 - Automated unit and regression tests must reside in `test/`.
-- Every new feature or bugfix must be accompanied by a dedicated test case in `test/test_cases.ts` following the Red-Green-Refactor pattern.
+- Every new feature or bugfix must be accompanied by a dedicated test case in `test/test_cases.ts`, `test/v2_test_cases.ts`, or `test/voice_test_cases.ts` following the Red-Green-Refactor pattern.

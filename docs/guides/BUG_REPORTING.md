@@ -20,6 +20,8 @@ The application automatically compiles:
 4. **Environment Context**: Browser User-Agent, screen resolution, theme, online/offline status, and timestamp.
 5. **Runtime Error Buffer**: Any unhandled JavaScript exceptions or promise rejections captured during the session.
 
+**Voice Scoring Ephemeral State**: Push-to-Talk Voice Scoring transcripts, active [`VoiceFollowUp`](../../src/voice_parser.ts#L28) prompts, and browser `SpeechRecognition` warnings (such as `not-allowed`, `audio-capture`, or `no-speech`) are ephemeral in-memory UI state inside [`src/voice_controller.ts`](../../src/voice_controller.ts#L121-L130). They are **not** serialized into `GameState`, JSON exports, or `?s=` permalinks.
+
 ---
 
 ## 2. User Workflow & UI Controls
@@ -30,6 +32,7 @@ The application automatically compiles:
 
 ### Step 2: Enter Description
 - Type what occurred into the description field (e.g., *"On ball 4 of over 2, P1 got run out but P2 was marked out, and strike rotated incorrectly."*).
+- If you are reporting a **Push-to-Talk Voice Scoring** issue (see [`VOICE_SCORING.md`](VOICE_SCORING.md#L1)), explicitly include the exact spoken phrase or displayed transcript, your browser and operating system version, and the microphone permission state (because voice transcripts, active `VoiceFollowUp` prompts, and `SpeechRecognition` warnings are not saved in `GameState`, JSON exports, or `?s=` permalinks).
 
 ### Step 3: Diagnostic Preview & State Inclusion
 - The modal displays an accordion preview of the Markdown report that will be copied.
@@ -114,5 +117,5 @@ When a user pastes a bug report into the AI chat or GitHub issues:
 - [`src/feedback.ts:L107-L240`](../../src/feedback.ts#L107-L240) (`generateBugReportMarkdown`): Constructs the markdown document with environment, match figures, Fall of Wickets, and reproduction JSON.
 - [`src/feedback.ts:L245-L276`](../../src/feedback.ts#L245-L276) (`copyBugReportToClipboard`): Modern `navigator.clipboard` writer with fallback to `document.execCommand('copy')`.
 - [`src/feedback.ts:L281-L294`](../../src/feedback.ts#L281-L294) (`getGitHubIssueUrl`): Encodes GitHub new issue URL with size bounds.
-- [`src/ui.ts:L1744-L1795`](../../src/ui.ts#L1744-L1795): UI modal event wiring and real-time live preview update.
+- [`src/ui.ts:L1748-L1799`](../../src/ui.ts#L1748-L1799): UI modal event wiring and real-time live preview update.
 - [`test/test_cases.ts:L1562-L1684`](../../test/test_cases.ts#L1562-L1684): Unit tests 51, 52, and 53.

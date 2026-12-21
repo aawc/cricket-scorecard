@@ -43,6 +43,8 @@ The Cricket Scorecard is built as a zero-cost, offline-first Progressive Web App
 | **Diagnostic Feedback** | [`src/feedback.ts`](src/feedback.ts#L1) | In-app bug report compiler, runtime error logger, and GitHub Issue generator. |
 | **UI Orchestration** | [`src/ui.ts`](src/ui.ts#L1) | DOM event binding, scoring keypad, player selectors, scoreboard tables, and flip card animation. |
 | **Umpire God Mode Controller** | [`src/god_mode.ts`](src/god_mode.ts#L1) | Modular full-state override dialog (`#godModeModal`), pre-clamping input validation, live-sync bootstrap, and 4-layer spectator lockout. |
+| **Voice Utterance Parser** | [`src/voice_parser.ts`](src/voice_parser.ts#L1) | Pure deterministic spoken ball-by-ball interpreter and follow-up state machine with zero external services. |
+| **Push-to-Talk Voice Controller** | [`src/voice_controller.ts`](src/voice_controller.ts#L1) | Browser-native Web Speech API controller, inline accessible follow-up prompts, and 4-layer spectator lockout. |
 | **v2 Event-Sourced Core & Analytics** | [`src/v2/`](src/v2) | Delivery event streaming, pure statistical projection engine (`stats.ts`), SVG visual charts (`charts.ts`), hardware integrations (`hardware.ts`), CSV/JSON exporters (`export.ts`), and adapter bridge (`bridge.ts`). |
 | **Governing Rules Standard** | [`docs/rules/README.md`](docs/rules/README.md#L17) | Per-clause status matrix mapping the official **ICC Men's One Day International Playing Conditions** ([`docs/rules/icc_mens_odi_playing_conditions.pdf`](docs/rules/icc_mens_odi_playing_conditions.pdf)) to code, recording which clauses are implemented, partial, or out of scope. |
 
@@ -118,6 +120,7 @@ Locate the responsible module and implement the fix:
 - **Scoring or strike rotation logic**: Update [`src/reducer.ts`](src/reducer.ts#L1). Keep the reducer pure and deterministic.
 - **State migration or compression**: Update [`src/storage.ts`](src/storage.ts#L1). Ensure legacy permalinks (`?s=` and `?state=`) remain backward-compatible.
 - **UI event handling or display**: Update [`src/ui.ts`](src/ui.ts#L1), [`src/god_mode.ts`](src/god_mode.ts#L1), or [`src/modal.ts`](src/modal.ts#L1).
+- **Push-to-Talk Voice Scoring**: Update [`src/voice_parser.ts`](src/voice_parser.ts#L1) (pure zero-DOM spoken delivery parser and follow-up state machine) or [`src/voice_controller.ts`](src/voice_controller.ts#L1) (push-to-talk Web Speech API controller, UI bindings, and 4-layer spectator lockout).
 - **Error handling**: Always log caught errors with `console.error` including error type and message before recovery.
 
 ### Step 4: Verifying Full Test Suite
@@ -146,7 +149,7 @@ npm test
    - Style with WCAG AA compliance (48px+ touch targets, Blue `#0072B2` vs Orange `#D55E00` colorblind palette).
    - Guard modal triggers with [`src/modal.ts`](src/modal.ts#L1).
 4. **Unit Test Coverage**:
-   - Write comprehensive assertions in [`test/test_cases.ts`](test/test_cases.ts#L1).
+   - Write comprehensive assertions in [`test/test_cases.ts`](test/test_cases.ts#L1), [`test/v2_test_cases.ts`](test/v2_test_cases.ts#L1), and [`test/voice_test_cases.ts`](test/voice_test_cases.ts#L344) (`runVoiceTests()` is invoked before `process.exit(0)` at [`test/test_cases.ts`](test/test_cases.ts#L7032-L7033), covering Tests `114–119` for a total of `119` tests).
 5. **Documentation**:
    - Update [`README.md`](README.md#L1), [`docs/architecture/DESIGN.md`](docs/architecture/DESIGN.md#L1), and [`AGENTS.md`](AGENTS.md#L1).
 
@@ -195,7 +198,7 @@ npm run release -- --notes-only
 4. **Commit History & Highlight Compilation**: Parses all git commits since the last tag, categorizes them (`feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `chore`), and extracts key release highlights.
 5. **Multi-File Synchronization**:
    - Updates [`src/version.ts`](src/version.ts#L1) (`APP_VERSION`, `APP_RELEASE_DATE`, `RELEASE_HISTORY`).
-   - Updates `package.json` (`version`), `public/sw.js` (`CACHE_NAME`), and [`index.html`](index.html#L957) (`#footer-version-text`).
+   - Updates `package.json` (`version`), `public/sw.js` (`CACHE_NAME`), and [`index.html`](index.html#L976) (`#footer-version-text`).
 6. **Production Build**: Executes `npm run build` to compile the bundle and inject hashed assets into `dist/sw.js`.
 7. **Commit-Before-Tag Ordering & Remote Push**: Commits the synchronized release files (`chore(release): <tag>` locally, or `chore(release): <tag> [skip ci]` under `--ci`) **before** creating the annotated git tag (`git tag -a <tag> -m "<summary>"`), guaranteeing the tag points to the exact commit containing the updated `APP_VERSION`, then pushes `HEAD:refs/heads/main` and `<tag>` to the preferred remote ([`resolvePreferredRemote()`](scripts/release.js#L209)).
 
