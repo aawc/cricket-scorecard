@@ -2592,6 +2592,7 @@ console.log("Running Test 56...");
         ".github/ISSUE_TEMPLATE/bug_report.yml",
         ".github/ISSUE_TEMPLATE/feature_request.yml",
         "scripts/extract-release-notes.js",
+        "scripts/release-metadata.js",
         "scripts/release.js",
         "src/god_mode.ts"
     ];
@@ -2763,11 +2764,33 @@ console.log("Running Test 56...");
         }
     }
 
-    // Verify extract-release-notes.js produces valid markdown containing APP_VERSION
-    const { execSync } = await import("child_process");
-    const notesOutput = execSync("node scripts/extract-release-notes.js", { encoding: "utf8" });
-    if (!notesOutput.includes((global as any).APP_VERSION) || !notesOutput.includes("Key Highlights") || !notesOutput.includes("Changes & Improvements")) {
-        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js did not produce valid release notes. Output:\n${notesOutput}`);
+    // Verify extract-release-notes.js produces valid markdown for baseline --tag and latest default
+    const { execFileSync: execFileSync79 } = await import("child_process");
+    const baselineNotesOutput = execFileSync79(
+        process.execPath,
+        ["scripts/extract-release-notes.js", "--tag", (global as any).APP_VERSION],
+        { encoding: "utf8" }
+    );
+    if (!baselineNotesOutput.includes((global as any).APP_VERSION) || !baselineNotesOutput.includes("Key Highlights") || !baselineNotesOutput.includes("Changes & Improvements")) {
+        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js --tag ${(global as any).APP_VERSION} did not produce valid baseline release notes. Output:\n${baselineNotesOutput}`);
+        process.exit(1);
+    }
+    const resolvedLatestTag = execFileSync79(
+        process.execPath,
+        ["scripts/extract-release-notes.js", "--get-tag"],
+        { encoding: "utf8" }
+    ).trim();
+    if (!/^v\d{4}\.\d{2}\.\d{3}$/.test(resolvedLatestTag)) {
+        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js --get-tag returned invalid tag: ${JSON.stringify(resolvedLatestTag)}`);
+        process.exit(1);
+    }
+    const latestNotesOutput = execFileSync79(
+        process.execPath,
+        ["scripts/extract-release-notes.js"],
+        { encoding: "utf8" }
+    );
+    if (!latestNotesOutput.includes(resolvedLatestTag) || !latestNotesOutput.includes("Key Highlights") || !latestNotesOutput.includes("Changes & Improvements")) {
+        console.error(`[FAIL] Test 79 Failed: scripts/extract-release-notes.js did not produce valid latest release notes for ${resolvedLatestTag}. Output:\n${latestNotesOutput}`);
         process.exit(1);
     }
 
@@ -7460,6 +7483,249 @@ console.log("Running Test 56...");
             else process.env.CRICKET_RELEASE_TIMESTAMP = prevEnvTs;
         }
 
+
+        // 8. Phase 2: extract-release-notes.js zero new Function + isolated temp git repo extraction + invalid --tag check
+        const extractNotesPath120 = path120.resolve(repoRoot120, "scripts/extract-release-notes.js");
+        const extractNotesSource120 = fs120.readFileSync(extractNotesPath120, "utf8");
+        if (/new\s+Function\b/.test(extractNotesSource120)) {
+            fail120("scripts/extract-release-notes.js must not use `new Function`");
+        }
+
+        const tmpNotesRepo = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-notes-git-"));
+        try {
+            const runNotesGit = (args: string[], extraEnv: Record<string, string> = {}) =>
+                execFileSync("git", args, {
+                    cwd: tmpNotesRepo,
+                    env: { ...gitEnv120, ...extraEnv },
+                    encoding: "utf8"
+                }).trim();
+
+            runNotesGit(["init"]);
+            fs120.mkdirSync(path120.join(tmpNotesRepo, "src"), { recursive: true });
+            const baselineNotesVersionTs = minimalBaselineVersionTs(
+                "v2026.09.001",
+                "2026-09-08",
+                "2026-09-08T01:55:00.000Z"
+            );
+            const tmpVersionPath = path120.join(tmpNotesRepo, "src/version.ts");
+            fs120.writeFileSync(tmpVersionPath, baselineNotesVersionTs, "utf8");
+            runNotesGit(["add", "src/version.ts"]);
+            runNotesGit(["commit", "-m", "feat: baseline"], {
+                GIT_AUTHOR_DATE: "2026-09-08T01:55:00Z",
+                GIT_COMMITTER_DATE: "2026-09-08T01:55:00Z"
+            });
+
+            const dollarCommitMsg = "feat(scoring): render $& $$ $0.00 cost safely";
+            fs120.writeFileSync(path120.join(tmpNotesRepo, "src/cost.ts"), "export const cost = '$0.00';\n", "utf8");
+            runNotesGit(["add", "src/cost.ts"]);
+            runNotesGit(["commit", "-m", dollarCommitMsg], {
+                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
+                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
+            });
+            runNotesGit(["tag", "-a", "v2026.12.003", "-m", "Release v2026.12.003"], {
+                GIT_AUTHOR_DATE: "2026-12-21T08:50:14Z",
+                GIT_COMMITTER_DATE: "2026-12-21T08:50:14Z"
+            });
+
+            const cleanNotesEnv = { ...process.env };
+            delete cleanNotesEnv.CRICKET_RELEASE_TAG;
+            delete cleanNotesEnv.CRICKET_RELEASE_TIMESTAMP;
+
+            const extractedTag = execFileSync(
+                process.execPath,
+                [extractNotesPath120, "--get-tag"],
+                { cwd: tmpNotesRepo, env: cleanNotesEnv, encoding: "utf8" }
+            ).trim();
+            if (extractedTag !== "v2026.12.003") {
+                fail120(`extract-release-notes.js --get-tag expected v2026.12.003, got ${JSON.stringify(extractedTag)}`);
+            }
+
+            const extractedNotes = execFileSync(
+                process.execPath,
+                [extractNotesPath120],
+                { cwd: tmpNotesRepo, env: cleanNotesEnv, encoding: "utf8" }
+            );
+            if (!extractedNotes.includes("v2026.12.003") || !extractedNotes.includes("$& $$ $0.00")) {
+                fail120(`extract-release-notes.js failed to emit v2026.12.003 and literal '$& $$ $0.00'. Output:\n${extractedNotes}`);
+            }
+
+            const afterVersionBytes = fs120.readFileSync(tmpVersionPath, "utf8");
+            if (afterVersionBytes !== baselineNotesVersionTs) {
+                fail120("extract-release-notes.js mutated src/version.ts on disk");
+            }
+
+            for (const badCliArgs of [
+                ["--tag", "v1.0.0;echo"],
+                ["--tag", "v2099.01.001"],
+                ["--version-file", path120.join(tmpNotesRepo, "does-not-exist.ts")]
+            ]) {
+                let cliFailed = false;
+                try {
+                    execFileSync(
+                        process.execPath,
+                        [extractNotesPath120, ...badCliArgs],
+                        { cwd: tmpNotesRepo, env: cleanNotesEnv, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
+                    );
+                } catch {
+                    cliFailed = true;
+                }
+                if (!cliFailed) {
+                    fail120(`extract-release-notes.js must exit non-zero for ${JSON.stringify(badCliArgs)}`);
+                }
+            }
+
+            // Custom standalone --version-file outside src/version.ts is read instead of process.cwd()
+            const customVersionDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-custom-ver-"));
+            try {
+                const customVersionPath = path120.join(customVersionDir, "custom_version.ts");
+                fs120.writeFileSync(
+                    customVersionPath,
+                    minimalBaselineVersionTs("v2026.07.009", "2026-07-15", "2026-07-15T12:00:00.000Z"),
+                    "utf8"
+                );
+                const customTag = execFileSync(
+                    process.execPath,
+                    [extractNotesPath120, "--version-file", customVersionPath, "--get-tag"],
+                    { cwd: repoRoot120, env: cleanNotesEnv, encoding: "utf8" }
+                ).trim();
+                if (customTag !== "v2026.07.009") {
+                    fail120(`--version-file expected v2026.07.009, got ${JSON.stringify(customTag)}`);
+                }
+                const customNotes = execFileSync(
+                    process.execPath,
+                    [extractNotesPath120, "--version-file", customVersionPath],
+                    { cwd: repoRoot120, env: cleanNotesEnv, encoding: "utf8" }
+                );
+                if (!customNotes.includes("v2026.07.009") || !customNotes.includes("Baseline release")) {
+                    fail120(`--version-file notes output did not reflect custom version file:\n${customNotes}`);
+                }
+            } finally {
+                fs120.rmSync(customVersionDir, { recursive: true, force: true });
+            }
+        } finally {
+            fs120.rmSync(tmpNotesRepo, { recursive: true, force: true });
+        }
+
+        // 9. Phase 2: Ephemeral production build injection via Vite + build-sw.js with zero tracked file mutations
+        const trackedTargets120 = ["src/version.ts", "index.html", "package.json", "public/sw.js"];
+        const preBuildSnapshots = new Map<string, Buffer>();
+        for (const rel of trackedTargets120) {
+            preBuildSnapshots.set(rel, fs120.readFileSync(path120.resolve(repoRoot120, rel)));
+        }
+
+        const viteBin120 = path120.resolve(repoRoot120, "node_modules/vite/bin/vite.js");
+        const buildSw120 = path120.resolve(repoRoot120, "scripts/build-sw.js");
+        const injectedBuildEnv = {
+            ...process.env,
+            CRICKET_RELEASE_TAG: "v2026.12.099",
+            CRICKET_RELEASE_TIMESTAMP: "2026-12-21T10:11:12.456Z"
+        };
+        const cleanBuildEnv = { ...process.env };
+        delete cleanBuildEnv.CRICKET_RELEASE_TAG;
+        delete cleanBuildEnv.CRICKET_RELEASE_TIMESTAMP;
+
+        try {
+            execFileSync(process.execPath, [viteBin120, "build"], {
+                cwd: repoRoot120,
+                env: injectedBuildEnv,
+                encoding: "utf8"
+            });
+            execFileSync(process.execPath, [buildSw120], {
+                cwd: repoRoot120,
+                env: injectedBuildEnv,
+                encoding: "utf8"
+            });
+
+            const distHtml = fs120.readFileSync(path120.resolve(repoRoot120, "dist/index.html"), "utf8");
+            if (!distHtml.includes('<span id="footer-version-text">v2026.12.099</span>')) {
+                fail120("dist/index.html missing ephemeral <span id=\"footer-version-text\">v2026.12.099</span>");
+            }
+
+            const distSw = fs120.readFileSync(path120.resolve(repoRoot120, "dist/sw.js"), "utf8");
+            if (!distSw.includes("CACHE_NAME = 'cricket-scorecard-v2026.12.099'")) {
+                fail120("dist/sw.js missing ephemeral CACHE_NAME = 'cricket-scorecard-v2026.12.099'");
+            }
+
+            const distAssetsDir = path120.resolve(repoRoot120, "dist/assets");
+            const jsBundleFiles = fs120.readdirSync(distAssetsDir).filter((f: string) => f.endsWith(".js"));
+            if (jsBundleFiles.length === 0) {
+                fail120("dist/assets/*.js missing after vite build");
+            }
+            const combinedBundleJs = jsBundleFiles
+                .map((f: string) => fs120.readFileSync(path120.join(distAssetsDir, f), "utf8"))
+                .join("\n");
+            if (!/["'`]v2026\.12\.099["'`]/.test(combinedBundleJs) || !/["'`]2026-12-21T10:11:12\.000Z["'`]/.test(combinedBundleJs)) {
+                fail120('Built dist/assets/*.js bundle missing injected "v2026.12.099" or "2026-12-21T10:11:12.000Z"');
+            }
+
+            for (const rel of trackedTargets120) {
+                const postBytes = fs120.readFileSync(path120.resolve(repoRoot120, rel));
+                const preBytes = preBuildSnapshots.get(rel)!;
+                if (Buffer.compare(preBytes, postBytes) !== 0) {
+                    fail120(`Production build mutated tracked file ${rel} on disk`);
+                }
+            }
+        } finally {
+            // Rebuild dist/ cleanly without CRICKET_RELEASE_TAG so test artifacts do not linger
+            execFileSync(process.execPath, [viteBin120, "build"], {
+                cwd: repoRoot120,
+                env: cleanBuildEnv,
+                encoding: "utf8"
+            });
+            execFileSync(process.execPath, [buildSw120], {
+                cwd: repoRoot120,
+                env: cleanBuildEnv,
+                encoding: "utf8"
+            });
+        }
+
+        // Verify scripts/build-sw.js exits non-zero when dist/sw.js is missing or lacks ASSETS anchor
+        const tmpSwErrDir = fs120.mkdtempSync(path120.join(os120.tmpdir(), "cric-sw-err-"));
+        try {
+            let missingSwFailed = false;
+            try {
+                execFileSync(process.execPath, [buildSw120], {
+                    cwd: tmpSwErrDir,
+                    env: cleanBuildEnv,
+                    encoding: "utf8",
+                    stdio: ["pipe", "pipe", "pipe"]
+                });
+            } catch {
+                missingSwFailed = true;
+            }
+            if (!missingSwFailed) {
+                fail120("scripts/build-sw.js must exit non-zero when dist/sw.js is missing");
+            }
+
+            fs120.mkdirSync(path120.join(tmpSwErrDir, "src"), { recursive: true });
+            fs120.writeFileSync(
+                path120.join(tmpSwErrDir, "src/version.ts"),
+                minimalBaselineVersionTs("v2026.09.001", "2026-09-08", "2026-09-08T01:55:00.000Z"),
+                "utf8"
+            );
+            fs120.mkdirSync(path120.join(tmpSwErrDir, "dist"), { recursive: true });
+            fs120.writeFileSync(
+                path120.join(tmpSwErrDir, "dist/sw.js"),
+                "const CACHE_NAME = 'cricket-scorecard-v2026.09.001';\n",
+                "utf8"
+            );
+            let missingAssetsFailed = false;
+            try {
+                execFileSync(process.execPath, [buildSw120], {
+                    cwd: tmpSwErrDir,
+                    env: cleanBuildEnv,
+                    encoding: "utf8",
+                    stdio: ["pipe", "pipe", "pipe"]
+                });
+            } catch {
+                missingAssetsFailed = true;
+            }
+            if (!missingAssetsFailed) {
+                fail120("scripts/build-sw.js must exit non-zero when ASSETS anchor is missing");
+            }
+        } finally {
+            fs120.rmSync(tmpSwErrDir, { recursive: true, force: true });
+        }
     } catch (err: any) {
         console.error(`[FAIL] Test 120 Failed: ${err?.message ?? err}`);
         process.exit(1);

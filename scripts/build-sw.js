@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { resolveReleaseMetadata, injectServiceWorkerCacheName } from './release-metadata.js';
 
 const distDir = './dist';
 const swFile = path.join(distDir, 'sw.js');
@@ -33,29 +34,22 @@ if (fs.existsSync(swFile)) {
     const uniqueAssets = Array.from(new Set(assets));
     
     let swContent = fs.readFileSync(swFile, 'utf8');
-    
-    // Read APP_VERSION from src/version.ts if available
-    let appVersion = 'v2026.09.001';
-    try {
-        const versionSrc = fs.readFileSync('./src/version.ts', 'utf8');
-        const vMatch = versionSrc.match(/export const APP_VERSION = ['"]([^'"]+)['"];/);
-        if (vMatch) appVersion = vMatch[1];
-    } catch (e) {
-        // Fallback
-    }
+    const { appVersion } = resolveReleaseMetadata({ repoDir: process.cwd() });
 
     const assetsString = JSON.stringify(uniqueAssets, null, 4);
+    const assetsRe = /const ASSETS = \[[^]*?\];/;
+    if (!assetsRe.test(swContent)) {
+        throw new Error('Could not locate ASSETS anchor in dist/sw.js.');
+    }
     swContent = swContent.replace(
-        /const ASSETS = \[[^]*?\];/g,
-        `const ASSETS = ${assetsString};`
+        assetsRe,
+        () => `const ASSETS = ${assetsString};`
     );
-    swContent = swContent.replace(
-        /const CACHE_NAME = ['"][^'"]+['"];/g,
-        `const CACHE_NAME = 'cricket-scorecard-${appVersion}';`
-    );
-    
+    swContent = injectServiceWorkerCacheName(swContent, appVersion);
+
     fs.writeFileSync(swFile, swContent);
     console.log(`Successfully injected ${uniqueAssets.length} assets and CACHE_NAME cricket-scorecard-${appVersion} into dist/sw.js`);
 } else {
     console.error("dist/sw.js not found!");
+    process.exit(1);
 }
