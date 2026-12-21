@@ -8,14 +8,61 @@ function createClassListMock(elem: any): any {
     return {
         add: function(...classes: string[]) { classes.forEach(c => elem.classes.add(c)); },
         remove: function(...classes: string[]) { classes.forEach(c => elem.classes.delete(c)); },
-        contains: function(c: string) { return elem.classes.has(c); }
+        contains: function(c: string) { return elem.classes.has(c); },
+        toggle: function(c: string, force?: boolean) {
+            if (force === true) {
+                elem.classes.add(c);
+                return true;
+            }
+            if (force === false) {
+                elem.classes.delete(c);
+                return false;
+            }
+            if (elem.classes.has(c)) {
+                elem.classes.delete(c);
+                return false;
+            }
+            elem.classes.add(c);
+            return true;
+        }
     };
 }
 
-function createMockElement(id?: string): any {
+function matchesSimpleSelector(el: any, selector: string): boolean {
+    if (!el || !selector) return false;
+    return selector.split(',').some(rawPart => {
+        const part = rawPart.trim();
+        if (!part) return false;
+        if (part.startsWith('.')) {
+            return Boolean(el.classes && el.classes.has(part.slice(1)));
+        }
+        if (part.startsWith('#')) {
+            return el.id === part.slice(1);
+        }
+        if (/^[a-zA-Z0-9_-]+$/.test(part)) {
+            return String(el.tagName || '').toUpperCase() === part.toUpperCase();
+        }
+        return false;
+    });
+}
+
+function collectMatchingDescendants(root: any, selector: string, out: any[] = []): any[] {
+    const kids: any[] = Array.isArray(root?.appendedChildren) ? root.appendedChildren : [];
+    for (const child of kids) {
+        if (matchesSimpleSelector(child, selector)) {
+            out.push(child);
+        }
+        collectMatchingDescendants(child, selector, out);
+    }
+    return out;
+}
+
+function createMockElement(id?: string, tagName?: string): any {
     const attributes: Record<string, string> = {};
+    const listeners: Record<string, Array<(ev: any) => void>> = {};
     const elem: any = {
         id: id || '',
+        tagName: (tagName || 'DIV').toUpperCase(),
         value: '',
         textContent: '',
         _innerHTML: '',
@@ -24,9 +71,15 @@ function createMockElement(id?: string): any {
             this._innerHTML = val;
             if (val === '') {
                 this.appendedChildren = [];
+                this.children = [];
             }
         },
         classes: new Set<string>(),
+        get className() { return Array.from(this.classes).join(' '); },
+        set className(val: string) {
+            this.classes.clear();
+            String(val || '').split(/\s+/).filter(Boolean).forEach((c: string) => this.classes.add(c));
+        },
         appendedChildren: [] as any[],
         children: [] as any[],
         dataset: {},
@@ -35,6 +88,15 @@ function createMockElement(id?: string): any {
         appendChild: function(child: any) {
             this.appendedChildren.push(child);
             this.children.push(child);
+            if (child && typeof child === 'object' && child !== this) {
+                child.parentElement = this;
+            }
+            return child;
+        },
+        replaceChildren: function(...nodes: any[]) {
+            this.appendedChildren = [];
+            this.children = [];
+            nodes.forEach(n => this.appendChild(n));
         },
         remove: function() {},
         setAttribute: function(k: string, v: string) {
@@ -50,17 +112,53 @@ function createMockElement(id?: string): any {
             return this.appendedChildren.includes(target) || this.children.includes(target) || this === target;
         },
         closest: function(selector: string) {
+            let curr: any = this;
+            while (curr && typeof curr === 'object') {
+                if (matchesSimpleSelector(curr, selector)) return curr;
+                curr = curr.parentElement;
+            }
             return null;
         },
         focus: function() {},
         blur: function() {},
-        addEventListener: function() {},
+        addEventListener: function(type: string, fn: (ev: any) => void) {
+            if (typeof fn !== 'function') return;
+            if (!listeners[type]) listeners[type] = [];
+            if (!listeners[type].includes(fn)) listeners[type].push(fn);
+        },
+        removeEventListener: function(type: string, fn: (ev: any) => void) {
+            if (!listeners[type]) return;
+            listeners[type] = listeners[type].filter(cb => cb !== fn);
+        },
+        dispatchEvent: function(event: any) {
+            const ev = event && typeof event === 'object' ? event : { type: String(event) };
+            if (!ev.target) ev.target = this;
+            ev.currentTarget = this;
+            if (typeof ev.preventDefault !== 'function') ev.preventDefault = () => {};
+            if (typeof ev.stopPropagation !== 'function') {
+                ev._stopped = false;
+                ev.stopPropagation = () => { ev._stopped = true; };
+            }
+            const cbs = listeners[ev.type] ? [...listeners[ev.type]] : [];
+            for (const cb of cbs) {
+                cb.call(this, ev);
+            }
+            if (!ev._stopped && ev.bubbles && this.parentElement && typeof this.parentElement.dispatchEvent === 'function') {
+                this.parentElement.dispatchEvent(ev);
+            }
+            return true;
+        },
+        click: function() {
+            if (this.disabled) return;
+            this.dispatchEvent({ type: 'click', bubbles: true });
+        },
         querySelector: function(selector: string) {
-            return createMockElement();
+            const found = collectMatchingDescendants(this, selector);
+            return found.length > 0 ? found[0] : createMockElement();
         },
         querySelectorAll: function(selector: string) {
             if (selector === '.roster-item') return this.children;
-            return [];
+            return collectMatchingDescendants(this, selector);
         },
         parentElement: {
             classList: {
@@ -76,7 +174,7 @@ function createMockElement(id?: string): any {
 
 (global as any).document = {
     createElement: function(tagName: string) {
-        return createMockElement();
+        return createMockElement(undefined, tagName);
     },
     getElementById: function(id: string) {
         if (!elements[id]) {
