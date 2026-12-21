@@ -149,7 +149,7 @@ npm test
    - Style with WCAG AA compliance (48px+ touch targets, Blue `#0072B2` vs Orange `#D55E00` colorblind palette).
    - Guard modal triggers with [`src/modal.ts`](src/modal.ts#L1).
 4. **Unit Test Coverage**:
-   - Write comprehensive assertions in [`test/test_cases.ts`](test/test_cases.ts#L1), [`test/v2_test_cases.ts`](test/v2_test_cases.ts#L1), and [`test/voice_test_cases.ts`](test/voice_test_cases.ts#L344) (`runVoiceTests()` is invoked before `process.exit(0)` at [`test/test_cases.ts`](test/test_cases.ts#L7032-L7033), covering Tests `114–119` for a total of `119` tests).
+   - Write comprehensive assertions in [`test/test_cases.ts`](test/test_cases.ts#L1), [`test/v2_test_cases.ts`](test/v2_test_cases.ts#L1), and [`test/voice_test_cases.ts`](test/voice_test_cases.ts#L345) (`runVoiceTests()` is invoked before `process.exit(0)` at [`test/test_cases.ts`](test/test_cases.ts#L7032-L7033), covering Tests `114–119` for a total of `119` tests).
 5. **Documentation**:
    - Update [`README.md`](README.md#L1), [`docs/architecture/DESIGN.md`](docs/architecture/DESIGN.md#L1), and [`AGENTS.md`](AGENTS.md#L1).
 

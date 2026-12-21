@@ -45,6 +45,8 @@ cricket-scorecard/
 │   │   └── VOICE_SCORING.md         # Push-to-talk umpire voice scoring guide, spoken grammar, and troubleshooting
 │   └── assets/                      # Media assets & icon generation notes
 │       └── FAVICON.md               # Favicon specifications and SVG design notes
+├── plans/                           # Phased Implementation Plans (yyyymmdd-<slug>.md)
+│   └── 20261220-voice-asr-robustness.md # Voice ASR robustness phased implementation plan
 ├── public/                          # Static Web Assets & Offline Shell
 │   ├── icons/                       # PWA application icons (192x192, 512x512)
 │   ├── favicon.svg                  # Vector application favicon
@@ -137,3 +139,7 @@ All detailed documentation must be placed in appropriate subdirectories under `d
 ### Rule 6: Test Suite Organization (`test/`)
 - Automated unit and regression tests must reside in `test/`.
 - Every new feature or bugfix must be accompanied by a dedicated test case in `test/test_cases.ts`, `test/v2_test_cases.ts`, or `test/voice_test_cases.ts` following the Red-Green-Refactor pattern.
+
+### Rule 7: Implementation Plans (`plans/`)
+- Phased implementation plans for multi-step features and cross-cutting changes must reside in `plans/` using the naming convention `plans/yyyymmdd-<slug>.md` (never in `scratch/` or the repository root).
+- Keep plans synchronized with phase gates and architectural constraints defined in `AGENTS.md`.

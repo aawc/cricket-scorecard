@@ -179,7 +179,7 @@ Live match scorecards are persisted remotely using a serverless **REST Key-Value
    ```
    - Grants read-only access.
    - PWA automatically enables **Spectator Mode**: scoring inputs and match controls are locked, live sync poller activates, and match status updates continuously.
-   - Push-to-Talk Voice Scoring ([`#voice-scoring-panel`](../../index.html#L298), [`#voice-ptt-btn`](../../index.html#L300), and [`#voice-followup-card`](../../index.html#L310)) is hidden and disabled across all 4 lockout layers (CSS [`.spectator-locked` rules](../../src/style.css#L2558-L2563), DOM state, [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L818), and controller action guards).
+   - Push-to-Talk Voice Scoring ([`#voice-scoring-panel`](../../index.html#L298), [`#voice-ptt-btn`](../../index.html#L300), and [`#voice-followup-card`](../../index.html#L310)) is hidden and disabled across all 4 lockout layers (CSS [`.spectator-locked` rules](../../src/style.css#L2558-L2563), DOM state, [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L1016), and controller action guards).
 2. **Umpire (Scorer) Link**:
    ```
    https://varun.khaneja.org/cricket-scorecard/?live=<MATCH_ID>&key=<WRITE_KEY>
@@ -265,7 +265,7 @@ Ephemeral voice controller UI state (active [`VoiceFollowUp`](../../src/voice_pa
      - Removes `liveWriteKey_${matchId}` from `localStorage`.
      - Sanitizes the browser URL via `history.replaceState` to strip `&key=...`.
      - Switches `role` to `'SPECTATOR'` and clears write authorization.
-     - Triggers `onUmpireDemoted` listeners to display a user notice and locks all scoring controls; [`initUI()`](../../src/ui.ts#L204) and [`ensureSyncListeners()`](../../src/voice_controller.ts#L646) immediately invoke [`abortVoiceCapture(true)`](../../src/voice_controller.ts#L799) and [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L818) to terminate active microphone capture and discard any pending voice follow-ups.
+     - Triggers `onUmpireDemoted` listeners to display a user notice and locks all scoring controls; [`initUI()`](../../src/ui.ts#L202) and [`ensureSyncListeners()`](../../src/voice_controller.ts#L836) immediately invoke [`abortVoiceCapture(true)`](../../src/voice_controller.ts#L995) and [`syncVoiceScoringVisibility()`](../../src/voice_controller.ts#L1016) to terminate active microphone capture and discard any pending voice follow-ups.
      - Automatically enters spectator polling mode to stream live updates from the new umpire.
 
 ---

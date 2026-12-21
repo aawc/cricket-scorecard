@@ -20,7 +20,7 @@ The application automatically compiles:
 4. **Environment Context**: Browser User-Agent, screen resolution, theme, online/offline status, and timestamp.
 5. **Runtime Error Buffer**: Any unhandled JavaScript exceptions or promise rejections captured during the session.
 
-**Voice Scoring Ephemeral State**: Push-to-Talk Voice Scoring transcripts, active [`VoiceFollowUp`](../../src/voice_parser.ts#L28) prompts, and browser `SpeechRecognition` warnings (such as `not-allowed`, `audio-capture`, or `no-speech`) are ephemeral in-memory UI state inside [`src/voice_controller.ts`](../../src/voice_controller.ts#L121-L130). They are **not** serialized into `GameState`, JSON exports, or `?s=` permalinks.
+**Voice Scoring Ephemeral State**: Push-to-Talk Voice Scoring transcripts, active [`VoiceFollowUp`](../../src/voice_parser.ts#L28) prompts, and browser `SpeechRecognition` warnings (such as `not-allowed`, `audio-capture`, or `no-speech`) are ephemeral in-memory UI state inside [`src/voice_controller.ts`](../../src/voice_controller.ts#L121-L133). They are **not** serialized into `GameState`, JSON exports, or `?s=` permalinks.
 
 ---
 
