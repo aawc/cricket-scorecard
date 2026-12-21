@@ -43,10 +43,13 @@ cricket-scorecard/
 │   ├── guides/                      # Operational guides for umpires, developers & reporters
 │   │   ├── BUG_REPORTING.md         # Diagnostic reproduction & bug reporting workflow
 │   │   └── VOICE_SCORING.md         # Push-to-talk umpire voice scoring guide, spoken grammar, and troubleshooting
-│   └── assets/                      # Media assets & icon generation notes
-│       └── FAVICON.md               # Favicon specifications and SVG design notes
+│   └── assets/                      # Media assets, icon specs & verification screenshots
+│       ├── FAVICON.md               # Favicon specifications and SVG design notes
+│       └── screenshots/             # Lightweight PNGs for UI commit before/after proof
+│           └── README.md            # Screenshot naming, size budget & N/A policy
 ├── plans/                           # Phased Implementation Plans (yyyymmdd-<slug>.md)
-│   └── 20261220-voice-asr-robustness.md # Voice ASR robustness phased implementation plan
+│   ├── 20261220-voice-asr-robustness.md # Voice ASR robustness phased implementation plan
+│   └── 20261221-commit-screenshots-standing-instruction.md # Commit screenshot instruction plan
 ├── public/                          # Static Web Assets & Offline Shell
 │   ├── icons/                       # PWA application icons (192x192, 512x512)
 │   ├── favicon.svg                  # Vector application favicon
@@ -130,7 +133,7 @@ All detailed documentation must be placed in appropriate subdirectories under `d
 - **`docs/deployment/`**: Cloud setup guides, hosting instructions, edge deployment manuals.
 - **`docs/reports/`**: Bug tracking ledgers, audit reports, improvement backlog trackers.
 - **`docs/guides/`**: Contributor workflows, diagnostic reproduction guides, bug reporting manuals (e.g., `docs/guides/BUG_REPORTING.md`), and operational feature guides (e.g., `docs/guides/VOICE_SCORING.md`).
-- **`docs/assets/`**: Design references, icon specifications, typography rules.
+- **`docs/assets/`**: Design references, icon specifications, typography rules, and lightweight before/after commit verification PNGs under `docs/assets/screenshots/`.
 
 ### Rule 5: Automation & Build Scripts (`scripts/`)
 - All build helpers, service worker generators, and release automation scripts must reside in `scripts/`.

@@ -226,4 +226,6 @@ Before submitting code changes:
 - [ ] All scoring, over rules, extras, and dismissals strictly comply with the **ICC Men's One Day International Playing Conditions** ([`docs/rules/README.md`](docs/rules/README.md#L1)).
 - [ ] Diffs follow colorblind accessible indicators (`[+]`, `[-]`, `[PASS]`, `[FAIL]`).
 - [ ] [`CONTRIBUTING.md`](CONTRIBUTING.md#L1), [`README.md`](README.md#L1), and [`AGENTS.md`](AGENTS.md#L1) are synchronized.
-- [ ] Commit descriptions are structured with technical rationale and omit internal tracking tags (`TAG=agy`, `CONV=...`).
+- [ ] Commit descriptions are structured with technical rationale, omit internal tracking tags (`TAG=agy`, `CONV=...`), and account for before/after screenshots ([`docs/assets/screenshots/README.md`](docs/assets/screenshots/README.md#L1)):
+  - UI/visual commits include compressed PNGs under `docs/assets/screenshots/<yyyymmdd>-<slug>-{before,after}.png` and cite `Before: docs/assets/screenshots/...` and `After: docs/assets/screenshots/...` (no absolute local paths or local file-scheme URIs).
+  - Non-UI commits (docs-only, pure logic, tests, build/tooling with zero visual impact) include `Before/After Screenshots: N/A — <reason>`.

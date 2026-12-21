@@ -20,6 +20,7 @@ Welcome to the technical documentation library for the **Cricket Scorecard PWA**
 | **Guides** | [`guides/BUG_REPORTING.md`](guides/BUG_REPORTING.md#L1) | Diagnostic bug reporting & issue reproduction workflow |
 | **Guides** | [`guides/VOICE_SCORING.md`](guides/VOICE_SCORING.md#L1) | Push-to-talk umpire voice scoring workflow, spoken utterance grammar, follow-up prompts, and troubleshooting |
 | **Assets** | [`assets/FAVICON.md`](assets/FAVICON.md#L1) | Favicon design specifications & SVG asset notes |
+| **Assets** | [`assets/screenshots/README.md`](assets/screenshots/README.md#L1) | Before/after UI commit verification screenshot naming, size budget & N/A rules |
 
 ---
 
