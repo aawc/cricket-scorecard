@@ -1,6 +1,6 @@
 # Commit Verification Screenshots
 
-Lightweight, lossless-compressed PNG screenshots stored here provide before/after visual verification for UI commits. Placing PNG assets under `docs/assets/screenshots/` keeps them scoped within `docs/` so [`isDocOrCommunityOnlyPath()`](../../../scripts/release.js#L224) treats screenshot-only additions as documentation assets rather than triggering a semantic version bump.
+Lightweight, lossless-compressed PNG screenshots stored here provide before/after visual verification for UI commits. Placing PNG assets under `docs/assets/screenshots/` keeps them scoped within `docs/` so [`isDocOrCommunityOnlyPath()`](../../../scripts/release.js#L241) treats screenshot-only additions as documentation assets rather than triggering a semantic version bump.
 
 ---
 

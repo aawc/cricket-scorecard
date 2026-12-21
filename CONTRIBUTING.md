@@ -38,7 +38,7 @@ The Cricket Scorecard is built as a zero-cost, offline-first Progressive Web App
 | **Persistence & Compression** | [`src/storage.ts`](src/storage.ts#L1) | `localStorage` serialization, LZString URI compression (`?s=`), schema migration, and state healing. |
 | **Live Multi-Reader Sync** | [`src/sync.ts`](src/sync.ts#L1) | Serverless broadcast sync (Cloudflare KV / Google Apps Script) with 1-year retention and offline buffering. |
 | **Universal Modal Controller** | [`src/modal.ts`](src/modal.ts#L1) | W3C WAI-ARIA compliant modal manager with focus trap, backdrop lifecycle, and escape key handling. |
-| **Version & Semantic Metadata** | [`src/version.ts`](src/version.ts#L1) | Authoritative source of truth for semantic versioning (`v$yyyy.$mm.$nnn`), release history, and highlights. |
+| **Version & Semantic Metadata** | [`src/version.ts`](src/version.ts#L1), [`scripts/release-metadata.js`](scripts/release-metadata.js#L1) | Committed semantic baseline (`v$yyyy.$mm.$nnn`), tag-derived build-time resolver (`resolveReleaseMetadata()`), and ephemeral `dist/` metadata injection helpers. |
 | **Release Notes Controller** | [`src/release_notes.ts`](src/release_notes.ts#L1) | Dynamic modal rendering for changelogs, highlights, commit lists, and version badge interactions. |
 | **Diagnostic Feedback** | [`src/feedback.ts`](src/feedback.ts#L1) | In-app bug report compiler, runtime error logger, and GitHub Issue generator. |
 | **UI Orchestration** | [`src/ui.ts`](src/ui.ts#L1) | DOM event binding, scoring keypad, player selectors, scoreboard tables, and flip card animation. |
@@ -149,7 +149,7 @@ npm test
    - Style with WCAG AA compliance (48px+ touch targets, Blue `#0072B2` vs Orange `#D55E00` colorblind palette).
    - Guard modal triggers with [`src/modal.ts`](src/modal.ts#L1).
 4. **Unit Test Coverage**:
-   - Write comprehensive assertions in [`test/test_cases.ts`](test/test_cases.ts#L1), [`test/v2_test_cases.ts`](test/v2_test_cases.ts#L1), and [`test/voice_test_cases.ts`](test/voice_test_cases.ts#L345) (`runVoiceTests()` is invoked before `process.exit(0)` at [`test/test_cases.ts`](test/test_cases.ts#L7032-L7033), covering Tests `114–119` for a total of `119` tests).
+   - Write comprehensive assertions in [`test/test_cases.ts`](test/test_cases.ts#L1), [`test/v2_test_cases.ts`](test/v2_test_cases.ts#L1), and [`test/voice_test_cases.ts`](test/voice_test_cases.ts#L345) (`runVoiceTests()` is invoked before `process.exit(0)` at [`test/test_cases.ts`](test/test_cases.ts#L8017-L8018), covering Tests `114–119` alongside Tests `1–113` and `120` for a total of `120` tests).
 5. **Documentation**:
    - Update [`README.md`](README.md#L1), [`docs/architecture/DESIGN.md`](docs/architecture/DESIGN.md#L1), and [`AGENTS.md`](AGENTS.md#L1).
 
@@ -166,16 +166,16 @@ The project utilizes a dynamic timestamped semantic version format:
 - **Examples**: `v2026.09.001`, `v2026.09.002`, `v2026.10.001`
 
 ### Executing Automated Releases (`npm run release`)
-The project includes a unified release automation CLI tool in [`scripts/release.js`](scripts/release.js#L1).
+The project includes a unified zero-bot-commit release automation CLI in [`scripts/release.js`](scripts/release.js#L1) backed by the shared tag-derived metadata resolver in [`scripts/release-metadata.js`](scripts/release-metadata.js#L345).
 
 ```bash
-# Standard release: validates tests, commits synchronized version metadata, creates git tag & pushes
+# Standard release: validates tests, runs tag-injected build, creates annotated git tag & pushes tag ref
 npm run release
 
-# Dry run: preview tag calculation, commit notes, and highlights without touching git
+# Dry run: preview tag calculation, commit notes, and highlights without building or touching git
 npm run release -- --dry-run
 
-# Create local release commit & tag without pushing to remote
+# Create local annotated tag without pushing to remote
 npm run release -- --no-push
 
 # Automated CI mode (used by .github/workflows/release.yml)
@@ -187,24 +187,25 @@ npm run release -- --should-release
 # Specify custom tag override
 npm run release -- --tag v2026.09.005
 
-# Synchronize release notes only without git tagging
+# Execute tag-injected build without creating git tags or pushing
 npm run release -- --notes-only
 ```
 
 ### What `npm run release` Does Automatically:
-1. **Doc-Only & Loop Gate ([`shouldCutRelease()`](scripts/release.js#L251))**: Skips cutting a new version tag when `HEAD` is already tagged, carries `chore(release): ` or `[skip release]` / `[skip ci]` on the commit subject line, or modifies strictly documentation/community files (`AGENTS.md`, `README.md`, `docs/**`, etc.).
-2. **Pre-flight Tests**: Runs `npm test` (unless `--skip-tests` is passed after an upstream CI gate) to block releases on broken code.
-3. **Tag Sequencing**: Inspects existing git tags and computes the next `v$yyyy.$mm.$nnn`.
-4. **Commit History & Highlight Compilation**: Parses all git commits since the last tag, categorizes them (`feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `chore`), and extracts key release highlights.
-5. **Multi-File Synchronization**:
-   - Updates [`src/version.ts`](src/version.ts#L1) (`APP_VERSION`, `APP_RELEASE_DATE`, `RELEASE_HISTORY`).
-   - Updates `package.json` (`version`), `public/sw.js` (`CACHE_NAME`), and [`index.html`](index.html#L976) (`#footer-version-text`).
-6. **Production Build**: Executes `npm run build` to compile the bundle and inject hashed assets into `dist/sw.js`.
-7. **Commit-Before-Tag Ordering & Remote Push**: Commits the synchronized release files (`chore(release): <tag>` locally, or `chore(release): <tag> [skip ci]` under `--ci`) **before** creating the annotated git tag (`git tag -a <tag> -m "<summary>"`), guaranteeing the tag points to the exact commit containing the updated `APP_VERSION`, then pushes `HEAD:refs/heads/main` and `<tag>` to the preferred remote ([`resolvePreferredRemote()`](scripts/release.js#L209)).
+1. **Doc-Only & Loop Gate ([`shouldCutRelease()`](scripts/release.js#L268), [`isDocOrCommunityOnlyPath()`](scripts/release.js#L241))**: Skips cutting a new version tag when `HEAD` is already tagged, carries `chore(release): ` or `[skip release]` / `[skip ci]` on the commit subject line, or modifies strictly documentation/community files (`AGENTS.md`, `README.md`, `docs/**`, etc.).
+2. **Pre-flight Tests**: Runs `npm test` (or `node --loader ts-node/esm test/test.ts` directly when `npm` is absent from `PATH`, unless `--skip-tests` is passed after an upstream CI gate) to block releases on broken code.
+3. **Tag Sequencing & UTC Normalization**: Inspects existing git tags plus the committed [`src/version.ts`](src/version.ts#L25) baseline, computes the next `v$yyyy.$mm.$nnn`, and normalizes the release timestamp to whole-second UTC ISO via [`normalizeUtcSecondsIso()`](scripts/release-metadata.js#L126).
+4. **Commit History & Highlight Compilation**: Parses all git commits since the previous semantic tag via [`getCommitsBetween()`](scripts/release-metadata.js#L293), categorizes them (`feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `chore`), and extracts key release highlights via [`generateHighlights()`](scripts/release-metadata.js#L95).
+5. **Ephemeral Build-Time Metadata Injection (Zero Tracked-File Mutations)**:
+   - Leaves [`src/version.ts`](src/version.ts#L1), `package.json`, `public/sw.js`, and [`index.html`](index.html#L976) untouched on disk (creating zero bot commits on `main`).
+   - Executes the production build **before** tagging (`CRICKET_RELEASE_TAG` + `CRICKET_RELEASE_TIMESTAMP`), allowing [`releaseMetadataPlugin()`](vite.config.js#L8) and [`scripts/build-sw.js`](scripts/build-sw.js#L37) to inject the resolved version, timestamp, `RELEASE_HISTORY`, `#footer-version-text`, and Service Worker `CACHE_NAME` ephemerally into `dist/`.
+6. **Build-Before-Tag Ordering & Tag-Only Remote Push**: Only after the production build succeeds does [`scripts/release.js`](scripts/release.js#L438) create the annotated git tag (`git tag -a <tag> -m "<summary>" HEAD`) stamped with `GIT_COMMITTER_DATE` / `GIT_AUTHOR_DATE` matching `releaseTimestamp`, then pushes `refs/tags/<tag>` only to the preferred remote ([`resolvePreferredRemote()`](scripts/release.js#L217)).
 
 ### Automated CI Release & Chained GitHub Pages Deployment
 - Pushing releasable code to `main` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml#L1) under the non-canceling `main-release-deploy` concurrency group.
-- After tests pass and `node scripts/release.js --ci --skip-tests` cuts and pushes the release commit + semantic tag (or skips on doc-only commits while still emitting `release_sha`), `release.yml` publishes the GitHub Release and invokes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml#L1) via `workflow_call` with `checkout_ref: release_sha` on `refs/heads/main` (satisfying `github-pages` branch policies) so GitHub Pages always deploys the exact released `APP_VERSION` (including `/v2/` compatibility mirroring).
+- **Branch A (`push` to `refs/heads/main`, [`auto_release`](.github/workflows/release.yml#L55))**: After tests pass, `node scripts/release.js --ci --skip-tests` runs the tag-injected production build, creates and pushes `refs/tags/<tag>` directly on `HEAD` (zero bot commits to `main`), or skips on doc-only commits while still emitting `release_sha` and the active baseline/tag version. [`scripts/extract-release-notes.js`](scripts/extract-release-notes.js#L109) renders `RELEASE_NOTES.md`, and `release.yml` publishes the GitHub Release archive.
+- **Branch B (`refs/tags/v*` or `workflow_dispatch`, [`manual_release`](.github/workflows/release.yml#L86))**: Resolves `tag` and `release_sha` in `manual_release` **before** running [`Build Production Assets`](.github/workflows/release.yml#L110) with `CRICKET_RELEASE_TAG`, ensuring tag-before-build ordering for manual or tag-triggered packaging.
+- **Chained Pages Deployment ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml#L1))**: `finalize_outputs` ([`.github/workflows/release.yml`](.github/workflows/release.yml#L141)) emits `should_deploy`, `deploy_ref`, and `release_tag` to `deploy.yml`, which splits into a `build` job ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml#L37)) checking out with `fetch-depth: 0` ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml#L47)) and stamping `CRICKET_RELEASE_TAG` ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml#L60)) (plus `/v2/` compatibility mirroring), followed by a `deploy` job ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml#L80)) with `needs: build` deploying to `github-pages`.
 
 ---
 

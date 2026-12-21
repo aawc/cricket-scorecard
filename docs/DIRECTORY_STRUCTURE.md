@@ -49,16 +49,18 @@ cricket-scorecard/
 │           └── README.md            # Screenshot naming, size budget & N/A policy
 ├── plans/                           # Phased Implementation Plans (yyyymmdd-<slug>.md)
 │   ├── 20261220-voice-asr-robustness.md # Voice ASR robustness phased implementation plan
-│   └── 20261221-commit-screenshots-standing-instruction.md # Commit screenshot instruction plan
+│   ├── 20261221-commit-screenshots-standing-instruction.md # Commit screenshot instruction plan
+│   └── 20261221-eliminate-release-bot-commits.md # Zero-bot-commit release pipeline plan
 ├── public/                          # Static Web Assets & Offline Shell
 │   ├── icons/                       # PWA application icons (192x192, 512x512)
 │   ├── favicon.svg                  # Vector application favicon
 │   ├── manifest.json                # PWA Web App Manifest
 │   └── sw.js                        # Offline service worker cache shell
 ├── scripts/                         # Build, Release & Automation Toolchain
-│   ├── build-sw.js                  # Service worker precache asset compiler
+│   ├── build-sw.js                  # Service worker precache asset compiler & tag-derived cache stamping
 │   ├── extract-release-notes.js     # CI release highlights & notes extractor
-│   └── release.js                   # Standardized Release CLI (npm run release)
+│   ├── release-metadata.js          # Shared git-tag-derived release metadata resolver & injection helpers
+│   └── release.js                   # Standardized zero-bot-commit Release CLI (npm run release)
 ├── src/                             # Client Modular TypeScript Source Code
 │   ├── app.ts                       # Main PWA entry point & Service Worker registration
 │   ├── feedback.ts                  # In-app bug reporter & GitHub Issue compiler
@@ -85,7 +87,7 @@ cricket-scorecard/
 │       └── types.ts                 # Event-sourced DeliveryEvent schemas & interfaces
 ├── test/                            # Automated Unit & Regression Test Suites
 │   ├── test.ts                      # Test harness & JSDOM test runner
-│   ├── test_cases.ts                # Core regression test cases (Tests 1–84, 94–103, 105–113)
+│   ├── test_cases.ts                # Core regression test cases (Tests 1–84, 94–103, 105–113, 120)
 │   ├── v2_test_cases.ts             # v2 Architecture, Analytics & Hygiene test suite (Tests 85–93, 104)
 │   └── voice_test_cases.ts          # Push-to-talk voice scoring parser, controller & accessibility suite
 ├── .gitignore                       # Git ignore patterns
