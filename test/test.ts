@@ -441,6 +441,11 @@ async function loadModulesAndRun() {
         uiMod.updateUI();
     });
 
+    const voiceControllerMod = await import('../src/voice_controller.js');
+    voiceControllerMod.initVoiceScoringUI(() => {
+        uiMod.updateUI();
+    });
+
     // Run tests - dynamic import for ESM compatibility
     await import('./test_cases.js');
 }

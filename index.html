@@ -294,6 +294,25 @@
                                     ⚠️ Select active batsmen and bowler above to begin scoring
                                 </div>
 
+                                <!-- Umpire Push-to-Talk Voice Scoring Console -->
+                                <div id="voice-scoring-panel" class="voice-scoring-panel" role="region" aria-label="Umpire Voice Scoring">
+                                    <div class="voice-panel-row">
+                                        <button id="voice-ptt-btn" class="voice-ptt-btn voice-ptt-idle" type="button" aria-pressed="false" aria-describedby="voice-status-badge">
+                                            <span class="voice-ptt-icon" aria-hidden="true">🎤</span>
+                                            <span id="voice-ptt-label" class="voice-ptt-label">Tap to Speak</span>
+                                        </button>
+                                        <div class="voice-status-group">
+                                            <span id="voice-status-badge" class="voice-status-badge voice-state-idle" role="status" aria-live="polite">[MIC READY]</span>
+                                            <span id="voice-transcript-display" class="voice-transcript-text" aria-live="polite">Say e.g. "2 runs", "dot ball", "wide plus 1", "bowled"</span>
+                                        </div>
+                                    </div>
+                                    <div id="voice-feedback-banner" class="voice-feedback-banner d-none" role="status" aria-live="polite"></div>
+                                    <div id="voice-followup-card" class="voice-followup-card d-none" role="region" aria-label="Voice Scoring Follow-Up">
+                                        <div id="voice-followup-prompt" class="voice-followup-prompt"></div>
+                                        <div id="voice-followup-actions" class="voice-followup-actions"></div>
+                                    </div>
+                                </div>
+
                                 <!-- Umpire Scoring Console (Tactile Keypad) -->
                                 <div id="controls-section" class="cric-keypad-console">
                                     <!-- Primary Runs Row -->

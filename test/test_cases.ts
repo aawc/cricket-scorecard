@@ -7029,6 +7029,9 @@ console.log("Running Test 56...");
         }
     }
 
+    const { runVoiceTests } = await import('./voice_test_cases.js');
+    await runVoiceTests();
+
     console.log("All tests passed!");
     process.exit(0);
 }).catch(err => {

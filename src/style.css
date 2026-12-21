@@ -2252,3 +2252,313 @@ body.screenshot-mode .cric-app-container {
     flex-direction: column;
 }
 
+/* ==========================================================================
+   Umpire Push-to-Talk Voice Scoring Console
+   WCAG 2.1 AA >= 48px Touch Targets & Red-Green Colorblind-Safe Encoding
+   Palette: Blue (#0072B2), Orange (#D55E00), Yellow (#F0E442), Purple (#CC79A7)
+   ========================================================================== */
+
+.voice-scoring-panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.voice-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.voice-ptt-btn {
+    min-height: 48px;
+    min-width: 48px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    border: 2px solid #0072b2;
+    background: var(--bg-card);
+    color: var(--text-main);
+    font-size: 0.9rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    flex-shrink: 0;
+}
+
+.voice-ptt-btn:hover:not(:disabled) {
+    background: var(--bg-card-hover);
+}
+
+.voice-ptt-btn:focus-visible,
+.voice-followup-btn:focus-visible,
+#voice-followup-card button:focus-visible {
+    outline: 3px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.voice-ptt-icon {
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+.voice-ptt-label {
+    white-space: nowrap;
+}
+
+.voice-ptt-idle,
+.voice-ptt-applied {
+    border: 2px solid #0072b2;
+    border-left: 6px solid #0072b2;
+}
+
+.voice-ptt-listening {
+    border: 2px solid #d55e00;
+    border-left: 6px solid #d55e00;
+    background: rgba(213, 94, 0, 0.12);
+    box-shadow: 0 0 0 3px rgba(213, 94, 0, 0.35);
+    animation: voice-ptt-pulse 1.4s ease-in-out infinite;
+}
+
+.voice-ptt-processing {
+    border: 2px dashed #cc79a7;
+    border-left: 6px solid #cc79a7;
+    background: rgba(204, 121, 167, 0.12);
+}
+
+.voice-ptt-followup {
+    border: 2px solid #d55e00;
+    border-left: 6px solid #f0e442;
+}
+
+.voice-ptt-error {
+    border: 2px solid #d55e00;
+    border-left: 6px solid #d55e00;
+}
+
+.voice-ptt-unsupported {
+    border: 1px solid var(--border);
+    background: var(--bg-card-subtle);
+    color: var(--text-muted);
+}
+
+@keyframes voice-ptt-pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(213, 94, 0, 0.45);
+    }
+    70% {
+        box-shadow: 0 0 0 8px rgba(213, 94, 0, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(213, 94, 0, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .voice-ptt-listening {
+        animation: none;
+        box-shadow: 0 0 0 3px rgba(213, 94, 0, 0.45);
+    }
+}
+
+.voice-status-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.voice-status-badge {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    padding: 2px 8px;
+    border-radius: var(--radius-xs);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1.4;
+}
+
+/* Colorblind-safe WCAG AA (>= 4.5:1) status badge encodings across all 3 themes */
+.voice-state-idle,
+.voice-state-applied {
+    background: #0072b2;
+    color: #ffffff;
+}
+
+.voice-state-listening,
+.voice-state-error {
+    background: #d55e00;
+    color: #0f172a;
+}
+
+.voice-state-processing {
+    background: #cc79a7;
+    color: #0f172a;
+    border: 1px dashed #0f172a;
+}
+
+.voice-state-followup {
+    background: #f0e442;
+    color: #0f172a;
+}
+
+.voice-state-unsupported {
+    background: var(--bg-card-subtle);
+    color: var(--text-main);
+    border: 1px solid var(--border);
+}
+
+.voice-transcript-text {
+    font-size: 0.82rem;
+    color: var(--text-main);
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.voice-feedback-banner {
+    background: var(--bg-card-subtle);
+    color: var(--text-main);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    line-height: 1.35;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.voice-feedback-applied {
+    border-left: 6px solid #0072b2;
+}
+
+.voice-feedback-error {
+    border-left: 6px solid #d55e00;
+}
+
+.voice-followup-card {
+    background: var(--bg-card-subtle);
+    color: var(--text-main);
+    border: 1px solid var(--border);
+    border-left: 6px solid #d55e00;
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.voice-followup-prompt {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-main);
+    line-height: 1.4;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.voice-followup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Universal WCAG 2.1 AA touch-target guarantee isolated from visual variant cascade */
+#voice-followup-card button {
+    min-height: 48px;
+    min-width: 48px;
+}
+
+.voice-followup-btn {
+    min-height: 48px;
+    min-width: 48px;
+    max-width: 100%;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-main);
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-align: center;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.voice-followup-btn:hover:not(:disabled) {
+    background: var(--bg-card-hover);
+    border-color: var(--border-focus);
+}
+
+.voice-followup-btn.voice-followup-btn-primary,
+.voice-followup-btn.active {
+    background: #0072b2;
+    border-color: #0072b2;
+    color: #ffffff;
+}
+
+.voice-followup-btn.voice-followup-btn-primary:hover:not(:disabled),
+.voice-followup-btn.active:hover:not(:disabled) {
+    background: #005a8e;
+    border-color: #005a8e;
+    color: #ffffff;
+}
+
+.voice-followup-btn.voice-followup-btn-secondary {
+    background: var(--bg-card-subtle);
+    border: 1px dashed var(--border);
+    color: var(--text-main);
+}
+
+.voice-followup-btn.voice-followup-btn-secondary:hover:not(:disabled) {
+    background: var(--bg-card-hover);
+    border-color: var(--border-focus);
+}
+
+@media (max-width: 520px) {
+    .voice-panel-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .voice-ptt-btn {
+        width: 100%;
+    }
+    .voice-status-group {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+}
+
+/* Layer 1 Spectator Mode Lockout for Push-to-Talk Voice Scoring */
+.spectator-locked #voice-scoring-panel,
+.spectator-locked #voice-ptt-btn,
+.spectator-locked #voice-followup-card {
+    display: none !important;
+}
+

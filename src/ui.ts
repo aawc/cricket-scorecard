@@ -17,6 +17,7 @@ import {
 } from './sync.js';
 import { initReleaseNotesModal, openReleaseNotesModal } from './release_notes.js';
 import { initGodModeUI, syncGodModeVisibility } from './god_mode.js';
+import { initVoiceScoringUI, syncVoiceScoringVisibility, abortVoiceCapture } from './voice_controller.js';
 import { APP_VERSION } from './version.js';
 import { wakeLockController, haptics, audioSynth } from './v2/hardware.js';
 import { renderWormChartSVG, renderManhattanChartSVG, renderPartnershipChartSVG } from './v2/charts.js';
@@ -163,6 +164,7 @@ export function initUI(): void {
     initModalSystem();
     initReleaseNotesModal();
     initGodModeUI(() => { renderRosters(); updateUI(); });
+    initVoiceScoringUI(() => { updateUI(); });
     setupEventListeners();
     initSortable();
     renderRosters();
@@ -199,6 +201,7 @@ export function initUI(): void {
     // Register umpire demotion listener (triggers when another window connects as Umpire)
     onUmpireDemoted((matchId) => {
         closeModal('godModeModal');
+        abortVoiceCapture(true);
         updateUI();
         updateLiveIndicators();
         showAlert(
@@ -1400,6 +1403,7 @@ export function updateUI(): void {
 
 function checkControlsState(): void {
     syncGodModeVisibility();
+    syncVoiceScoringVisibility();
     if (!controlsSection) return;
     const live = gameState.match.liveInnings;
     const controls = controlsSection.querySelectorAll('button:not(#undo-btn)') as NodeListOf<HTMLButtonElement>;
@@ -1924,6 +1928,7 @@ export function startNextInnings(): void {
 export function resetMatch(): void {
     if (isSpectator()) return;
     cleanupModalScrollLock();
+    abortVoiceCapture(true);
 
     // 1. Terminate any active live streaming session so it cannot overwrite the completed match in cloud storage
     stopLiveSync();
