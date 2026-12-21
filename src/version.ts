@@ -22,9 +22,9 @@ export interface ReleaseInfo {
 /**
  * Active application version formatted as timestamped semantic tag: v$yyyy.$mm.$nnn
  */
-export const APP_VERSION = "v2026.11.002";
-export const APP_RELEASE_DATE = "2026-11-21";
-export const APP_RELEASE_TIMESTAMP = "2026-11-21T11:28:38.278Z";
+export const APP_VERSION = "v2026.12.001";
+export const APP_RELEASE_DATE = "2026-12-21";
+export const APP_RELEASE_TIMESTAMP = "2026-12-21T04:50:51.513Z";
 
 /**
  * Categorize a git commit message into conventional change types.
@@ -90,6 +90,44 @@ export function getNextSemanticVersion(existingTags: string[] = [], referenceDat
  * Structured Release History containing all releases, highlights, and commit records.
  */
 export const RELEASE_HISTORY: ReleaseInfo[] = [
+    {
+        "version": "v2026.12.001",
+        "date": "2026-12-21",
+        "timestamp": "2026-12-21T04:50:51.513Z",
+        "highlights": [
+            "Add push-to-talk umpire voice scoring console and tests"
+        ],
+        "commits": [
+            {
+                "hash": "e4f9d94",
+                "author": "Varun Khaneja",
+                "date": "2026-12-20",
+                "message": "docs(voice): document push-to-talk voice scoring and sync anchors",
+                "category": "docs"
+            },
+            {
+                "hash": "a1227fb",
+                "author": "Varun Khaneja",
+                "date": "2026-12-20",
+                "message": "feat(voice): add push-to-talk umpire voice scoring console and tests",
+                "category": "feat"
+            },
+            {
+                "hash": "b657d98",
+                "author": "Varun Khaneja",
+                "date": "2026-12-20",
+                "message": "test(harness): add DOM event dispatch and descendant selectors",
+                "category": "test"
+            },
+            {
+                "hash": "955f797",
+                "author": "Varun Khaneja",
+                "date": "2026-11-23",
+                "message": "docs(security): add comprehensive security audit and architecture report",
+                "category": "docs"
+            }
+        ]
+    },
     {
         "version": "v2026.11.002",
         "date": "2026-11-21",

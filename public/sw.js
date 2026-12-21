@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cricket-scorecard-v2026.11.002';
+const CACHE_NAME = 'cricket-scorecard-v2026.12.001';
 const ASSETS = [
     'index.html',
     'style.css',
