@@ -22,9 +22,9 @@ export interface ReleaseInfo {
 /**
  * Active application version formatted as timestamped semantic tag: v$yyyy.$mm.$nnn
  */
-export const APP_VERSION = "v2026.12.001";
+export const APP_VERSION = "v2026.12.002";
 export const APP_RELEASE_DATE = "2026-12-21";
-export const APP_RELEASE_TIMESTAMP = "2026-12-21T04:50:51.513Z";
+export const APP_RELEASE_TIMESTAMP = "2026-12-21T08:27:15.213Z";
 
 /**
  * Categorize a git commit message into conventional change types.
@@ -90,6 +90,30 @@ export function getNextSemanticVersion(existingTags: string[] = [], referenceDat
  * Structured Release History containing all releases, highlights, and commit records.
  */
 export const RELEASE_HISTORY: ReleaseInfo[] = [
+    {
+        "version": "v2026.12.002",
+        "date": "2026-12-21",
+        "timestamp": "2026-12-21T08:27:15.213Z",
+        "highlights": [
+            "Fix: Harden ASR homophones, N-best recovery, and controller lifecycle"
+        ],
+        "commits": [
+            {
+                "hash": "93306d3",
+                "author": "Varun Khaneja",
+                "date": "2026-12-21",
+                "message": "docs(voice): add ASR robustness plan and sync guides and line anchors",
+                "category": "docs"
+            },
+            {
+                "hash": "6dd715f",
+                "author": "Varun Khaneja",
+                "date": "2026-12-21",
+                "message": "fix(voice): harden ASR homophones, N-best recovery, and controller lifecycle",
+                "category": "fix"
+            }
+        ]
+    },
     {
         "version": "v2026.12.001",
         "date": "2026-12-21",

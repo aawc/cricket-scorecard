@@ -1,6 +1,6 @@
 {
   "name": "cricket-scorecard-pwa",
-  "version": "2026.12.001",
+  "version": "2026.12.002",
   "description": "Cricket Scorecard PWA",
   "type": "module",
   "scripts": {
