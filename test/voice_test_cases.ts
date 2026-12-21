@@ -9,6 +9,7 @@ import { Action, GameState, Settings } from '../src/types.js';
 import { reducer } from '../src/reducer.js';
 import { gameState, setGameState, dispatch } from '../src/state.js';
 import { updateUI } from '../src/ui.js';
+import { audioSynth } from '../src/v2/hardware.js';
 import {
     updateLiveSession,
     stopLiveSync,
@@ -664,6 +665,180 @@ export async function runVoiceTests(): Promise<void> {
                     `Run-out FOW for "${tc.phrase}"`
                 );
             }
+
+            // 9. ASR Robustness: Dictation period, homophones, "for bye" fix, run plurals & positional numbers
+            const asrDotCases: Array<{ phrase: string; expectedRuns: number }> = [
+                { phrase: '.', expectedRuns: 0 },
+                { phrase: '. ball', expectedRuns: 0 },
+                { phrase: 'four.', expectedRuns: 4 },
+                { phrase: 'dotball', expectedRuns: 0 },
+                { phrase: 'dot bowl', expectedRuns: 0 },
+                { phrase: 'dots', expectedRuns: 0 },
+                { phrase: 'dart', expectedRuns: 0 },
+                { phrase: 'dart ball', expectedRuns: 0 },
+                { phrase: 'dote ball', expectedRuns: 0 },
+                { phrase: 'dott', expectedRuns: 0 },
+                { phrase: 'dark ball', expectedRuns: 0 },
+                { phrase: 'dog ball', expectedRuns: 0 },
+                { phrase: 'dock ball', expectedRuns: 0 },
+                { phrase: 'doc ball', expectedRuns: 0 },
+                { phrase: 'doubt ball', expectedRuns: 0 },
+                { phrase: 'got ball', expectedRuns: 0 },
+                { phrase: 'thought ball', expectedRuns: 0 },
+                { phrase: 'god ball', expectedRuns: 0 },
+                { phrase: 'fours', expectedRuns: 4 },
+                { phrase: 'sixes', expectedRuns: 6 },
+                { phrase: 'singles', expectedRuns: 1 },
+                { phrase: 'doubles', expectedRuns: 2 },
+                { phrase: 'triples', expectedRuns: 3 },
+                { phrase: 'won', expectedRuns: 1 },
+                { phrase: 'won run', expectedRuns: 1 },
+                { phrase: 'to', expectedRuns: 2 },
+                { phrase: 'too', expectedRuns: 2 },
+                { phrase: 'to runs', expectedRuns: 2 },
+                { phrase: 'too runs', expectedRuns: 2 },
+                { phrase: 'for', expectedRuns: 4 },
+                { phrase: 'fore', expectedRuns: 4 },
+                { phrase: 'for runs', expectedRuns: 4 },
+                { phrase: 'hit for 4', expectedRuns: 4 }
+            ];
+            for (const tc of asrDotCases) {
+                const s0 = createVoiceTestState();
+                const { outcome, next } = applyImmediateUtterance(tc.phrase, s0, 'Test 114 ASR Runs/Dot');
+                assertDeepEqual(outcome.action, { type: 'ADD_RUNS', payload: { runs: tc.expectedRuns } }, `ASR run action for "${tc.phrase}"`);
+                assertEqual(next.match.liveInnings.score, tc.expectedRuns, `ASR run score for "${tc.phrase}"`);
+            }
+
+            const asrWideCases: Array<{ phrase: string; extraRuns: number }> = [
+                { phrase: 'wide.', extraRuns: 0 },
+                { phrase: 'white ball', extraRuns: 0 },
+                { phrase: 'white balls', extraRuns: 0 },
+                { phrase: 'whiteball', extraRuns: 0 },
+                { phrase: 'wideball', extraRuns: 0 },
+                { phrase: 'wide bowl', extraRuns: 0 },
+                { phrase: 'white bowl', extraRuns: 0 },
+                { phrase: 'wild ball', extraRuns: 0 },
+                { phrase: 'wides', extraRuns: 0 },
+                { phrase: 'whites', extraRuns: 0 },
+                { phrase: 'white', extraRuns: 0 },
+                { phrase: '2 white balls', extraRuns: 1 }
+            ];
+            for (const tc of asrWideCases) {
+                const s0 = createVoiceTestState();
+                const { outcome, next } = applyImmediateUtterance(tc.phrase, s0, 'Test 114 ASR Wide');
+                assertDeepEqual(
+                    outcome.action,
+                    { type: 'FINALIZE_DELIVERY', payload: { type: 'wide', extraRuns: tc.extraRuns, accrueTo: 'byes' } },
+                    `ASR wide action for "${tc.phrase}"`
+                );
+                assertEqual(next.match.liveInnings.score, 1 + tc.extraRuns, `ASR wide score for "${tc.phrase}"`);
+            }
+
+            const asrNoBallCases: Array<{ phrase: string; extraRuns: number; accrueTo: 'batsman' | 'byes' }> = [
+                { phrase: 'noble', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'nobles', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'nobel', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'nobels', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'know ball', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'knowball', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'no bowl', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'nobowl', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'know bowl', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'no bull', extraRuns: 0, accrueTo: 'byes' },
+                { phrase: 'noble 4 off the bat', extraRuns: 4, accrueTo: 'batsman' }
+            ];
+            for (const tc of asrNoBallCases) {
+                const s0 = createVoiceTestState();
+                const { outcome, next } = applyImmediateUtterance(tc.phrase, s0, 'Test 114 ASR NoBall');
+                assertDeepEqual(
+                    outcome.action,
+                    { type: 'FINALIZE_DELIVERY', payload: { type: 'noball', extraRuns: tc.extraRuns, accrueTo: tc.accrueTo } },
+                    `ASR noball action for "${tc.phrase}"`
+                );
+                assertEqual(next.match.liveInnings.score, 1 + tc.extraRuns, `ASR noball score for "${tc.phrase}"`);
+            }
+
+            const asrByeCases: Array<{ phrase: string; totalByes: number }> = [
+                { phrase: 'buy', totalByes: 1 },
+                { phrase: 'byte', totalByes: 1 },
+                { phrase: 'by', totalByes: 1 },
+                { phrase: 'bi', totalByes: 1 },
+                { phrase: 'for bye', totalByes: 4 },
+                { phrase: 'for byes', totalByes: 4 },
+                { phrase: 'bye for 2', totalByes: 2 },
+                { phrase: 'byes for 2', totalByes: 2 },
+                { phrase: '2 bye', totalByes: 2 },
+                { phrase: '2 buys', totalByes: 2 },
+                { phrase: '2 bi', totalByes: 2 },
+                { phrase: 'to byes', totalByes: 2 }
+            ];
+            for (const tc of asrByeCases) {
+                const s0 = createVoiceTestState();
+                const { outcome, next } = applyImmediateUtterance(tc.phrase, s0, 'Test 114 ASR Bye');
+                assertDeepEqual(
+                    outcome.action,
+                    { type: 'FINALIZE_DELIVERY', payload: { type: 'bye', extraRuns: tc.totalByes - 1, accrueTo: 'byes' } },
+                    `ASR bye action for "${tc.phrase}"`
+                );
+                assertEqual(next.match.liveInnings.score, tc.totalByes, `ASR bye score for "${tc.phrase}"`);
+            }
+
+            const asrLegByeCases: Array<{ phrase: string; totalLb: number }> = [
+                { phrase: 'for leg bye', totalLb: 4 },
+                { phrase: 'for leg byes', totalLb: 4 },
+                { phrase: 'leg buy', totalLb: 1 },
+                { phrase: 'leg by', totalLb: 1 },
+                { phrase: 'leg bi', totalLb: 1 }
+            ];
+            for (const tc of asrLegByeCases) {
+                const s0 = createVoiceTestState({ settings: { enableLegByes: true } });
+                const { outcome, next } = applyImmediateUtterance(tc.phrase, s0, 'Test 114 ASR LegBye');
+                assertDeepEqual(
+                    outcome.action,
+                    { type: 'FINALIZE_DELIVERY', payload: { type: 'legbye', extraRuns: tc.totalLb - 1, accrueTo: 'byes' } },
+                    `ASR legbye action for "${tc.phrase}"`
+                );
+                assertEqual(next.match.liveInnings.score, tc.totalLb, `ASR legbye score for "${tc.phrase}"`);
+            }
+
+            const asrWicketCases: Array<{ phrase: string; dismissalKind: 'stumped' | 'bowled' | 'caught' }> = [
+                { phrase: 'stump', dismissalKind: 'stumped' },
+                { phrase: 'stumps', dismissalKind: 'stumped' },
+                { phrase: 'bold', dismissalKind: 'bowled' },
+                { phrase: 'bald', dismissalKind: 'bowled' },
+                { phrase: 'cot', dismissalKind: 'caught' },
+                { phrase: 'court behind', dismissalKind: 'caught' },
+                { phrase: 'court and bold', dismissalKind: 'caught' },
+                { phrase: 'caught by Bumrah', dismissalKind: 'caught' },
+                { phrase: 'caught by White', dismissalKind: 'caught' },
+                { phrase: 'caught by Noble', dismissalKind: 'caught' },
+                { phrase: 'caught by Bold', dismissalKind: 'caught' },
+                { phrase: 'bowled by Shami', dismissalKind: 'bowled' },
+                { phrase: 'bowled by White', dismissalKind: 'bowled' },
+                { phrase: 'stumped by Dhoni', dismissalKind: 'stumped' },
+                { phrase: 'stumped by Noble', dismissalKind: 'stumped' },
+                { phrase: 'caught behind by White', dismissalKind: 'caught' },
+                { phrase: 'caught behind by Bold', dismissalKind: 'caught' },
+                { phrase: 'caught behind by Buy', dismissalKind: 'caught' },
+                { phrase: 'caught at slip by White', dismissalKind: 'caught' },
+                { phrase: 'court behind by White', dismissalKind: 'caught' },
+                { phrase: 'court by White', dismissalKind: 'caught' },
+                { phrase: 'caught to slip', dismissalKind: 'caught' }
+            ];
+            for (const tc of asrWicketCases) {
+                const s0 = createVoiceTestState();
+                const { outcome, next } = applyImmediateUtterance(tc.phrase, s0, 'Test 114 ASR Wicket');
+                assertDeepEqual(outcome.action, { type: 'ADD_WICKET' }, `ASR wicket action for "${tc.phrase}"`);
+                assertEqual(outcome.dismissalKind, tc.dismissalKind, `ASR wicket dismissalKind for "${tc.phrase}"`);
+                assertEqual(next.match.liveInnings.wickets, 1, `ASR wicket count for "${tc.phrase}"`);
+            }
+
+            // "court and bold" must still resolve to caught even when a roster player is named "Bold"
+            const boldPlayerState = createVoiceTestState({ team2Players: ['Bumrah', 'Bold', 'Siraj', 'Jadeja'] });
+            const courtAndBoldWithGuard = applyImmediateUtterance('court and bold', boldPlayerState, 'Test 114 Guarded Bold');
+            assertDeepEqual(courtAndBoldWithGuard.outcome.action, { type: 'ADD_WICKET' }, '"court and bold" with Bold in roster dispatches ADD_WICKET');
+            assertEqual(courtAndBoldWithGuard.outcome.dismissalKind, 'caught', '"court and bold" with Bold in roster resolves to caught');
+            assertEqual(courtAndBoldWithGuard.next.match.liveInnings.wickets, 1, '"court and bold" with Bold in roster increments wickets');
         }
 
         // =====================================================================
@@ -1249,6 +1424,598 @@ export async function runVoiceTests(): Promise<void> {
                 'interpretVoiceAlternatives must not override recognized alt[0] follow-up with alt[1]',
                 altNoOverride
             );
+
+            // Phase 2 (Task 2.1): N-best top-level recovery for low-confidence, structured follow-ups, and blocked intents
+            const altLowConfDot = interpretVoiceAlternatives(
+                [{ transcript: 'unmapped blah', confidence: 0.9 }, { transcript: 'dot', confidence: 0.40 }],
+                s0
+            );
+            assert(
+                altLowConfDot.type === 'NEEDS_FOLLOW_UP' &&
+                altLowConfDot.followUp.kind === 'CONFIRM_DELIVERY' &&
+                altLowConfDot.followUp.reason === 'LOW_CONFIDENCE' &&
+                altLowConfDot.followUp.action.type === 'ADD_RUNS' &&
+                altLowConfDot.followUp.action.payload.runs === 0,
+                'interpretVoiceAlternatives recovers rank-2 low-confidence "dot" as CONFIRM_DELIVERY(LOW_CONFIDENCE)',
+                altLowConfDot
+            );
+            const altLowConfWide = interpretVoiceAlternatives(
+                [{ transcript: 'unmapped blah', confidence: 0.9 }, { transcript: 'wide ball', confidence: 0.35 }],
+                s0
+            );
+            assert(
+                altLowConfWide.type === 'NEEDS_FOLLOW_UP' &&
+                altLowConfWide.followUp.kind === 'CONFIRM_DELIVERY' &&
+                altLowConfWide.followUp.reason === 'LOW_CONFIDENCE' &&
+                altLowConfWide.followUp.action.type === 'FINALIZE_DELIVERY' &&
+                altLowConfWide.followUp.action.payload.type === 'wide' &&
+                altLowConfWide.followUp.action.payload.extraRuns === 0 &&
+                altLowConfWide.followUp.action.payload.accrueTo === 'byes',
+                'interpretVoiceAlternatives recovers rank-2 low-confidence "wide ball" as CONFIRM_DELIVERY(LOW_CONFIDENCE)',
+                altLowConfWide
+            );
+            const altFollowByes = interpretVoiceAlternatives(
+                [{ transcript: 'unmapped blah', confidence: 0.9 }, { transcript: 'byes', confidence: 0.85 }],
+                s0
+            );
+            assert(
+                altFollowByes.type === 'NEEDS_FOLLOW_UP' &&
+                altFollowByes.followUp.kind === 'EXTRA_RUNS_COUNT' &&
+                altFollowByes.followUp.deliveryType === 'bye',
+                'interpretVoiceAlternatives recovers rank-2 "byes" as EXTRA_RUNS_COUNT(bye)',
+                altFollowByes
+            );
+            const altFollowNb4 = interpretVoiceAlternatives(
+                [{ transcript: 'unmapped blah', confidence: 0.9 }, { transcript: 'no ball 4', confidence: 0.85 }],
+                s0
+            );
+            assert(
+                altFollowNb4.type === 'NEEDS_FOLLOW_UP' &&
+                altFollowNb4.followUp.kind === 'NOBALL_ACCRUAL' &&
+                altFollowNb4.followUp.extraRuns === 4,
+                'interpretVoiceAlternatives recovers rank-2 "no ball 4" as NOBALL_ACCRUAL(4)',
+                altFollowNb4
+            );
+            const altUpgradeDot = interpretVoiceAlternatives(
+                [
+                    { transcript: 'unmapped blah', confidence: 0.9 },
+                    { transcript: 'dot', confidence: 0.40 },
+                    { transcript: 'dot ball', confidence: 0.80 }
+                ],
+                s0
+            );
+            assert(
+                altUpgradeDot.type === 'APPLY_ACTION' &&
+                altUpgradeDot.action.type === 'ADD_RUNS' &&
+                altUpgradeDot.action.payload.runs === 0,
+                'interpretVoiceAlternatives collapses same-intent low/high confidence "dot" / "dot ball" to APPLY_ACTION(0)',
+                altUpgradeDot
+            );
+            const altBlockedLegBye = interpretVoiceAlternatives(
+                [{ transcript: 'unmapped blah', confidence: 0.9 }, { transcript: 'leg bye', confidence: 0.85 }],
+                sNoLb
+            );
+            assert(
+                altBlockedLegBye.type === 'BLOCKED' && altBlockedLegBye.code === 'LEGBYES_DISABLED',
+                'interpretVoiceAlternatives surfaces rank-2 BLOCKED(LEGBYES_DISABLED) when enableLegByes=false',
+                altBlockedLegBye
+            );
+            const altConflictByesFour = interpretVoiceAlternatives(
+                [
+                    { transcript: 'garbled blah', confidence: 0.9 },
+                    { transcript: 'byes', confidence: 0.85 },
+                    { transcript: 'four', confidence: 0.65 }
+                ],
+                s0
+            );
+            assert(
+                altConflictByesFour.type === 'NEEDS_FOLLOW_UP' &&
+                altConflictByesFour.followUp.kind === 'CLARIFY_UNMAPPED',
+                'interpretVoiceAlternatives fails closed when rank-2 "byes" conflicts with rank-3 "four"',
+                altConflictByesFour
+            );
+            const altConflictBlockedFour = interpretVoiceAlternatives(
+                [
+                    { transcript: 'garbled blah', confidence: 0.9 },
+                    { transcript: 'leg bye', confidence: 0.85 },
+                    { transcript: 'four', confidence: 0.65 }
+                ],
+                sNoLb
+            );
+            assert(
+                altConflictBlockedFour.type === 'NEEDS_FOLLOW_UP' &&
+                altConflictBlockedFour.followUp.kind === 'CLARIFY_UNMAPPED',
+                'interpretVoiceAlternatives fails closed when rank-2 BLOCKED(LEGBYES_DISABLED) conflicts with rank-3 "four"',
+                altConflictBlockedFour
+            );
+            const altConflictLowWickets = interpretVoiceAlternatives(
+                [
+                    { transcript: 'garbled blah', confidence: 0.9 },
+                    { transcript: 'bowled', confidence: 0.40 },
+                    { transcript: 'caught', confidence: 0.40 }
+                ],
+                s0
+            );
+            assert(
+                altConflictLowWickets.type === 'NEEDS_FOLLOW_UP' &&
+                altConflictLowWickets.followUp.kind === 'CLARIFY_UNMAPPED',
+                'interpretVoiceAlternatives fails closed when competing low-confidence dismissal kinds ("bowled" vs "caught") appear',
+                altConflictLowWickets
+            );
+
+            // Round 1 Fix: Top-level negation/uncertainty fail-closed across alternatives & positive "no bell" -> "no ball"
+            const topNegationPairs: Array<{ first: string; second: string }> = [
+                { first: 'not out', second: 'out' },
+                { first: 'not bold', second: 'bowled' },
+                { first: 'no bowled', second: 'bowled' },
+                { first: 'dropped cot', second: 'caught' },
+                { first: 'maybe four', second: 'four' },
+                { first: 'minus 1', second: '1' }
+            ];
+            for (const pair of topNegationPairs) {
+                const blockedNeg = interpretVoiceAlternatives(
+                    [{ transcript: pair.first, confidence: 0.9 }, { transcript: pair.second, confidence: 0.85 }],
+                    s0
+                );
+                assert(
+                    blockedNeg.type === 'NEEDS_FOLLOW_UP' && blockedNeg.followUp.kind === 'CLARIFY_UNMAPPED',
+                    `Top-level alt[0] "${pair.first}" must block fallback to "${pair.second}"`,
+                    blockedNeg
+                );
+            }
+            const noBellRecover = interpretVoiceAlternatives(
+                [{ transcript: 'no bell', confidence: 0.9 }, { transcript: 'no ball', confidence: 0.85 }],
+                s0
+            );
+            assert(
+                noBellRecover.type === 'APPLY_ACTION' &&
+                noBellRecover.action.type === 'FINALIZE_DELIVERY' &&
+                noBellRecover.action.payload.type === 'noball' &&
+                noBellRecover.action.payload.extraRuns === 0,
+                'ASR near-miss "no bell" must NOT be blocked from recovering rank-2 "no ball"',
+                noBellRecover
+            );
+
+            // 10. ASR Robustness: Follow-ups, blocked, player-name guards & negative regressions
+            for (const wideAmbPhrase of ['white 2', 'wide to', 'wide for 2']) {
+                const o = parseVoiceUtterance(wideAmbPhrase, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' &&
+                    o.followUp.kind === 'DISAMBIGUATE_WIDE' &&
+                    o.followUp.spokenNumber === 2,
+                    `Expected DISAMBIGUATE_WIDE(2) for "${wideAmbPhrase}"`,
+                    o
+                );
+            }
+
+            for (const nbAmbPhrase of ['noble 4', 'no ball for', 'no ball for 4']) {
+                const o = parseVoiceUtterance(nbAmbPhrase, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' &&
+                    o.followUp.kind === 'NOBALL_ACCRUAL' &&
+                    o.followUp.extraRuns === 4,
+                    `Expected NOBALL_ACCRUAL(4) for "${nbAmbPhrase}"`,
+                    o
+                );
+            }
+
+            for (const byePlural of ['buys', 'bias', 'bytes']) {
+                const o = parseVoiceUtterance(byePlural, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' &&
+                    o.followUp.kind === 'EXTRA_RUNS_COUNT' &&
+                    o.followUp.deliveryType === 'bye',
+                    `Expected EXTRA_RUNS_COUNT(bye) for "${byePlural}"`,
+                    o
+                );
+            }
+
+            for (const lbPlural of ['leg buys', 'leg bias', 'leg bytes', 'leg bays']) {
+                const o = parseVoiceUtterance(lbPlural, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' &&
+                    o.followUp.kind === 'EXTRA_RUNS_COUNT' &&
+                    o.followUp.deliveryType === 'legbye',
+                    `Expected EXTRA_RUNS_COUNT(legbye) for "${lbPlural}"`,
+                    o
+                );
+            }
+
+            const forLbDisabled = parseVoiceUtterance('for leg bye', sNoLb);
+            assert(
+                forLbDisabled.type === 'BLOCKED' && forLbDisabled.code === 'LEGBYES_DISABLED',
+                '"for leg bye" with enableLegByes=false must return BLOCKED(LEGBYES_DISABLED)',
+                forLbDisabled
+            );
+
+            for (const roPhrase of ['ran out', 'run out by Jadeja', 'run out by White']) {
+                const o = parseVoiceUtterance(roPhrase, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' && o.followUp.kind === 'RUN_OUT_DETAILS',
+                    `Expected RUN_OUT_DETAILS for "${roPhrase}"`,
+                    o
+                );
+            }
+            const roOneByWhite = parseVoiceUtterance('run out 1 by White', s0);
+            assert(
+                roOneByWhite.type === 'NEEDS_FOLLOW_UP' &&
+                roOneByWhite.followUp.kind === 'RUN_OUT_DETAILS' &&
+                roOneByWhite.followUp.extraRuns === 1 &&
+                roOneByWhite.followUp.isStriker === null,
+                'Expected RUN_OUT_DETAILS with extraRuns=1 and isStriker=null for "run out 1 by White"',
+                roOneByWhite
+            );
+
+            for (const wktPhrase of ['wickets', 'wicked']) {
+                const o = parseVoiceUtterance(wktPhrase, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' && o.followUp.kind === 'WICKET_DISMISSAL_TYPE',
+                    `Expected WICKET_DISMISSAL_TYPE for "${wktPhrase}"`,
+                    o
+                );
+            }
+
+            // Player-Name Collision Regressions: White (non-striker) & Noble (eligible batter/bowler)
+            const guardState = createVoiceTestState({
+                team1Players: ['Rohit', 'White', 'Noble', 'Surya'],
+                team2Players: ['Bumrah', 'Noble', 'Siraj', 'Jadeja']
+            });
+            const whiteRo = parseVoiceUtterance('White run out 1', guardState);
+            assert(
+                whiteRo.type === 'APPLY_ACTION' &&
+                whiteRo.action.type === 'FINALIZE_DELIVERY' &&
+                whiteRo.action.payload.type === 'runout' &&
+                whiteRo.action.payload.pendingRunOutStriker === false &&
+                whiteRo.action.payload.extraRuns === 1,
+                '"White run out 1" must dismiss non-striker White (never parsed as wide)',
+                whiteRo
+            );
+            assertDeepEqual(
+                matchPlayerName('Noble', ['Noble', 'Shami']),
+                { match: 'Noble', ambiguousMatches: [] },
+                'matchPlayerName("Noble", ["Noble", "Shami"]) must return Noble'
+            );
+            const nextBatWhiteState = createVoiceTestState({
+                team1Players: ['Rohit', 'Surya', 'White', 'Noble'],
+                currentBatsman1: '',
+                currentBatsman2: 'Surya'
+            });
+            const batPrompt = parseVoiceUtterance('unknown', nextBatWhiteState);
+            assert(batPrompt.type === 'NEEDS_FOLLOW_UP' && batPrompt.followUp.kind === 'NEXT_BATTER', 'Setup NEXT_BATTER follow-up');
+            const batWhiteResolved = resolveVoiceFollowUpUtterance(batPrompt.followUp, 'White', nextBatWhiteState);
+            assert(
+                batWhiteResolved.type === 'APPLY_ACTION' &&
+                batWhiteResolved.action.type === 'CHANGE_BATSMAN' &&
+                batWhiteResolved.action.payload.name === 'White',
+                'NEXT_BATTER follow-up resolves "White" to player White',
+                batWhiteResolved
+            );
+            const batNobleResolved = resolveVoiceFollowUpUtterance(batPrompt.followUp, 'Noble', nextBatWhiteState);
+            assert(
+                batNobleResolved.type === 'APPLY_ACTION' &&
+                batNobleResolved.action.type === 'CHANGE_BATSMAN' &&
+                batNobleResolved.action.payload.name === 'Noble',
+                'NEXT_BATTER follow-up resolves "Noble" to player Noble',
+                batNobleResolved
+            );
+            const nextBowlState = createVoiceTestState({
+                team2Players: ['Bumrah', 'White', 'Noble', 'Jadeja'],
+                currentBowler: '',
+                previousBowler: 'Bumrah'
+            });
+            const bowlPrompt = parseVoiceUtterance('unknown', nextBowlState);
+            assert(bowlPrompt.type === 'NEEDS_FOLLOW_UP' && bowlPrompt.followUp.kind === 'NEXT_BOWLER', 'Setup NEXT_BOWLER follow-up');
+            const bowlWhiteResolved = resolveVoiceFollowUpUtterance(bowlPrompt.followUp, 'White', nextBowlState);
+            assert(
+                bowlWhiteResolved.type === 'APPLY_ACTION' &&
+                bowlWhiteResolved.action.type === 'CHANGE_BOWLER' &&
+                bowlWhiteResolved.action.payload.name === 'White',
+                'NEXT_BOWLER follow-up resolves "White" to player White',
+                bowlWhiteResolved
+            );
+            const bowlNobleResolved = resolveVoiceFollowUpUtterance(bowlPrompt.followUp, 'Noble', nextBowlState);
+            assert(
+                bowlNobleResolved.type === 'APPLY_ACTION' &&
+                bowlNobleResolved.action.type === 'CHANGE_BOWLER' &&
+                bowlNobleResolved.action.payload.name === 'Noble',
+                'NEXT_BOWLER follow-up resolves "Noble" to player Noble',
+                bowlNobleResolved
+            );
+            const roGuardFollow = (
+                parseVoiceUtterance('run out', guardState) as Extract<VoiceParseOutcome, { type: 'NEEDS_FOLLOW_UP' }>
+            ).followUp;
+            const roGuardWhite = resolveVoiceFollowUpUtterance(roGuardFollow, 'White 1', guardState);
+            assert(
+                roGuardWhite.type === 'APPLY_ACTION' &&
+                roGuardWhite.action.type === 'FINALIZE_DELIVERY' &&
+                roGuardWhite.action.payload.type === 'runout' &&
+                roGuardWhite.action.payload.pendingRunOutStriker === false &&
+                roGuardWhite.action.payload.extraRuns === 1,
+                'RUN_OUT_DETAILS "White 1" with player "White" resolves non-striker run out (never wide)',
+                roGuardWhite
+            );
+
+            // Negations / ICC law / ambient chatter must remain CLARIFY_UNMAPPED
+            const asrUnmappedPhrases = [
+                'not bold', 'dropped cot', 'no bowled', 'dead ball', 'free hit',
+                'not ball', 'not', 'got', 'thought', 'dark', 'dog',
+                'hit to cover', '1 to 2'
+            ];
+            for (const phrase of asrUnmappedPhrases) {
+                const o = parseVoiceUtterance(phrase, s0);
+                assert(
+                    o.type === 'NEEDS_FOLLOW_UP' && o.followUp.kind === 'CLARIFY_UNMAPPED',
+                    `Expected CLARIFY_UNMAPPED for "${phrase}"`,
+                    o
+                );
+                assertEqual(buildStateFingerprint(s0), fp0, `ASR unmapped "${phrase}" must not mutate state`);
+            }
+
+            // Phase 2 (Task 2.2): Active follow-up N-best recovery & ASR homophone normalization
+            const extraByesHomophones: Array<{ reply: string; expectedRuns: number }> = [
+                { reply: 'for', expectedRuns: 4 },
+                { reply: 'fore', expectedRuns: 4 },
+                { reply: 'to', expectedRuns: 2 },
+                { reply: 'too', expectedRuns: 2 },
+                { reply: 'won', expectedRuns: 1 },
+                { reply: 'for byes', expectedRuns: 4 },
+                { reply: 'to byes', expectedRuns: 2 }
+            ];
+            for (const tc of extraByesHomophones) {
+                const res = resolveVoiceFollowUpUtterance(byesFollow, tc.reply, s0);
+                assert(
+                    res.type === 'APPLY_ACTION' &&
+                    res.action.type === 'FINALIZE_DELIVERY' &&
+                    res.action.payload.type === 'bye' &&
+                    res.action.payload.extraRuns === tc.expectedRuns - 1,
+                    `EXTRA_RUNS_COUNT(bye) homophone "${tc.reply}" resolves to ${tc.expectedRuns} bye(s)`,
+                    res
+                );
+            }
+
+            const extraNbestRecover = interpretVoiceAlternatives(
+                [{ transcript: 'blur', confidence: 0.9 }, { transcript: 'three', confidence: 0.85 }],
+                s0,
+                byesFollow
+            );
+            assert(
+                extraNbestRecover.type === 'APPLY_ACTION' &&
+                extraNbestRecover.action.type === 'FINALIZE_DELIVERY' &&
+                extraNbestRecover.action.payload.type === 'bye' &&
+                extraNbestRecover.action.payload.extraRuns === 2,
+                'EXTRA_RUNS_COUNT(bye) N-best recovers rank-2 "three" to 3 byes',
+                extraNbestRecover
+            );
+
+            const extraNbestLowConf = interpretVoiceAlternatives(
+                [{ transcript: 'blur', confidence: 0.9 }, { transcript: 'three', confidence: 0.40 }],
+                s0,
+                byesFollow
+            );
+            assert(
+                extraNbestLowConf.type === 'NEEDS_FOLLOW_UP' &&
+                extraNbestLowConf.followUp.kind === 'CONFIRM_DELIVERY' &&
+                extraNbestLowConf.followUp.reason === 'LOW_CONFIDENCE' &&
+                extraNbestLowConf.followUp.action.type === 'FINALIZE_DELIVERY' &&
+                extraNbestLowConf.followUp.action.payload.type === 'bye' &&
+                extraNbestLowConf.followUp.action.payload.extraRuns === 2,
+                'EXTRA_RUNS_COUNT(bye) N-best low-confidence rank-2 "three" wraps in CONFIRM_DELIVERY(LOW_CONFIDENCE)',
+                extraNbestLowConf
+            );
+
+            const extraNbestConflict = interpretVoiceAlternatives(
+                [
+                    { transcript: 'blur', confidence: 0.9 },
+                    { transcript: 'two', confidence: 0.85 },
+                    { transcript: 'four', confidence: 0.80 }
+                ],
+                s0,
+                byesFollow
+            );
+            assert(
+                extraNbestConflict.type === 'NEEDS_FOLLOW_UP' &&
+                extraNbestConflict.followUp.kind === 'EXTRA_RUNS_COUNT' &&
+                extraNbestConflict.followUp.deliveryType === 'bye',
+                'EXTRA_RUNS_COUNT(bye) fails closed on conflicting alternatives ("two" vs "four")',
+                extraNbestConflict
+            );
+
+            const wktAsrCases: Array<{ reply: string; expectedKind: 'bowled' | 'stumped' | 'caught' }> = [
+                { reply: 'bold', expectedKind: 'bowled' },
+                { reply: 'stump', expectedKind: 'stumped' },
+                { reply: 'cot', expectedKind: 'caught' }
+            ];
+            for (const tc of wktAsrCases) {
+                const res = resolveVoiceFollowUpUtterance(wktFollow, tc.reply, s0);
+                assert(
+                    res.type === 'APPLY_ACTION' &&
+                    res.action.type === 'ADD_WICKET' &&
+                    res.dismissalKind === tc.expectedKind,
+                    `WICKET_DISMISSAL_TYPE ASR "${tc.reply}" resolves to ADD_WICKET(${tc.expectedKind})`,
+                    res
+                );
+            }
+            const wktRanOut = resolveVoiceFollowUpUtterance(wktFollow, 'ran out', s0);
+            assert(
+                wktRanOut.type === 'NEEDS_FOLLOW_UP' && wktRanOut.followUp.kind === 'RUN_OUT_DETAILS',
+                'WICKET_DISMISSAL_TYPE ASR "ran out" chains to RUN_OUT_DETAILS',
+                wktRanOut
+            );
+            const wktNotBold = resolveVoiceFollowUpUtterance(wktFollow, 'not bold', s0);
+            assert(
+                wktNotBold.type === 'NEEDS_FOLLOW_UP' && wktNotBold.followUp.kind === 'CLARIFY_UNMAPPED',
+                'WICKET_DISMISSAL_TYPE negation "not bold" must not apply wicket',
+                wktNotBold
+            );
+
+            const nbBuys = resolveVoiceFollowUpUtterance(nb4Follow, 'buys', s0);
+            assert(
+                nbBuys.type === 'APPLY_ACTION' &&
+                nbBuys.action.type === 'FINALIZE_DELIVERY' &&
+                nbBuys.action.payload.type === 'noball' &&
+                nbBuys.action.payload.extraRuns === 4 &&
+                nbBuys.action.payload.accrueTo === 'byes',
+                'NOBALL_ACCRUAL ASR "buys" resolves to accrueTo="byes"',
+                nbBuys
+            );
+
+            for (const wideAsrReply of ['white and 2', 'wide plus buys']) {
+                const resWideAsr = resolveVoiceFollowUpUtterance(wide2Follow, wideAsrReply, s0);
+                assert(
+                    resWideAsr.type === 'APPLY_ACTION' &&
+                    resWideAsr.action.type === 'FINALIZE_DELIVERY' &&
+                    resWideAsr.action.payload.type === 'wide' &&
+                    resWideAsr.action.payload.extraRuns === 2,
+                    `DISAMBIGUATE_WIDE ASR "${wideAsrReply}" resolves to extraRuns=2`,
+                    resWideAsr
+                );
+            }
+
+            const roStrikerKnown = (
+                parseVoiceUtterance('striker run out', s0) as Extract<VoiceParseOutcome, { type: 'NEEDS_FOLLOW_UP' }>
+            ).followUp;
+            const roHomophones: Array<{ reply: string; expectedRuns: number }> = [
+                { reply: 'won', expectedRuns: 1 },
+                { reply: 'to', expectedRuns: 2 },
+                { reply: '.', expectedRuns: 0 }
+            ];
+            for (const tc of roHomophones) {
+                const res = resolveVoiceFollowUpUtterance(roStrikerKnown, tc.reply, s0);
+                assert(
+                    res.type === 'APPLY_ACTION' &&
+                    res.action.type === 'FINALIZE_DELIVERY' &&
+                    res.action.payload.type === 'runout' &&
+                    res.action.payload.pendingRunOutStriker === true &&
+                    res.action.payload.extraRuns === tc.expectedRuns,
+                    `RUN_OUT_DETAILS reply "${tc.reply}" resolves to ${tc.expectedRuns} completed run(s)`,
+                    res
+                );
+            }
+
+            const roNbestBatter = interpretVoiceAlternatives(
+                [{ transcript: 'blur', confidence: 0.9 }, { transcript: 'striker', confidence: 0.85 }],
+                s0,
+                roBare.followUp
+            );
+            assert(
+                roNbestBatter.type === 'NEEDS_FOLLOW_UP' &&
+                roNbestBatter.followUp.kind === 'RUN_OUT_DETAILS' &&
+                roNbestBatter.followUp.isStriker === true,
+                'RUN_OUT_DETAILS N-best recovers rank-2 "striker" and advances isStriker=true',
+                roNbestBatter
+            );
+
+            const roAlt0ProgressWins = interpretVoiceAlternatives(
+                [{ transcript: 'striker', confidence: 0.9 }, { transcript: 'non striker', confidence: 0.95 }],
+                s0,
+                roBare.followUp
+            );
+            assert(
+                roAlt0ProgressWins.type === 'NEEDS_FOLLOW_UP' &&
+                roAlt0ProgressWins.followUp.kind === 'RUN_OUT_DETAILS' &&
+                roAlt0ProgressWins.followUp.isStriker === true,
+                'RUN_OUT_DETAILS alt[0] progress ("striker") must never be overridden by alt[1] ("non striker")',
+                roAlt0ProgressWins
+            );
+
+            const clarifyFollow = (
+                parseVoiceUtterance('garbled', s0) as Extract<VoiceParseOutcome, { type: 'NEEDS_FOLLOW_UP' }>
+            ).followUp;
+            const clarifyRecoverWhiteBall = interpretVoiceAlternatives(
+                [{ transcript: 'garbled', confidence: 0.9 }, { transcript: 'white ball', confidence: 0.85 }],
+                s0,
+                clarifyFollow
+            );
+            assert(
+                clarifyRecoverWhiteBall.type === 'APPLY_ACTION' &&
+                clarifyRecoverWhiteBall.action.type === 'FINALIZE_DELIVERY' &&
+                clarifyRecoverWhiteBall.action.payload.type === 'wide' &&
+                clarifyRecoverWhiteBall.action.payload.extraRuns === 0,
+                'CLARIFY_UNMAPPED active follow-up recovers rank-2 "white ball" to Wide (1 run)',
+                clarifyRecoverWhiteBall
+            );
+
+            // Round 1 Fix: Active follow-up negation/uncertainty fail-closed across alternatives
+            const wktNegFollow = interpretVoiceAlternatives(
+                [{ transcript: 'not bold', confidence: 0.9 }, { transcript: 'bowled', confidence: 0.85 }],
+                s0,
+                wktFollow
+            );
+            assert(
+                wktNegFollow.type === 'NEEDS_FOLLOW_UP' && wktNegFollow.followUp.kind === 'CLARIFY_UNMAPPED',
+                'WICKET_DISMISSAL_TYPE alt[0] "not bold" must block fallback to "bowled"',
+                wktNegFollow
+            );
+            const extraNegFollow = interpretVoiceAlternatives(
+                [{ transcript: 'not four', confidence: 0.9 }, { transcript: 'four', confidence: 0.85 }],
+                s0,
+                byesFollow
+            );
+            assert(
+                extraNegFollow.type === 'NEEDS_FOLLOW_UP' && extraNegFollow.followUp.kind === 'EXTRA_RUNS_COUNT',
+                'EXTRA_RUNS_COUNT alt[0] "not four" must block fallback to "four"',
+                extraNegFollow
+            );
+            const roNegFollow = interpretVoiceAlternatives(
+                [{ transcript: 'not striker', confidence: 0.9 }, { transcript: 'striker', confidence: 0.85 }],
+                s0,
+                roBare.followUp
+            );
+            assert(
+                roNegFollow.type === 'NEEDS_FOLLOW_UP' &&
+                roNegFollow.followUp.kind === 'RUN_OUT_DETAILS' &&
+                roNegFollow.followUp.isStriker === null,
+                'RUN_OUT_DETAILS alt[0] "not striker" must block fallback to "striker"',
+                roNegFollow
+            );
+            const confirmLowFollow = (
+                parseVoiceUtterance('four', s0, { confidence: 0.42 }) as Extract<VoiceParseOutcome, { type: 'NEEDS_FOLLOW_UP' }>
+            ).followUp;
+            const confirmUncertainFollow = interpretVoiceAlternatives(
+                [{ transcript: 'not sure', confidence: 0.9 }, { transcript: 'yes', confidence: 0.85 }],
+                s0,
+                confirmLowFollow
+            );
+            assert(
+                confirmUncertainFollow.type === 'NEEDS_FOLLOW_UP' &&
+                confirmUncertainFollow.followUp.kind === 'CONFIRM_DELIVERY',
+                'CONFIRM_DELIVERY alt[0] "not sure" must block fallback to "yes"',
+                confirmUncertainFollow
+            );
+
+            // Cancel handling inside CLARIFY_UNMAPPED follow-up and top-level N-best fail-closed
+            const clarifyCancelOnly = interpretVoiceAlternatives(
+                [{ transcript: 'cancel', confidence: 0.95 }],
+                s0,
+                clarifyFollow
+            );
+            assert(
+                clarifyCancelOnly.type === 'CANCELLED',
+                'CLARIFY_UNMAPPED active follow-up + "cancel" must return CANCELLED (not CLARIFY_UNMAPPED)',
+                clarifyCancelOnly
+            );
+
+            const clarifyCancelWithAlt = interpretVoiceAlternatives(
+                [{ transcript: 'cancel', confidence: 0.9 }, { transcript: 'four', confidence: 0.8 }],
+                s0,
+                clarifyFollow
+            );
+            assert(
+                clarifyCancelWithAlt.type === 'CANCELLED',
+                'CLARIFY_UNMAPPED active follow-up + "cancel" alt[0] must return CANCELLED and block rank-2 "four"',
+                clarifyCancelWithAlt
+            );
+
+            const topLevelCancelWithAlt = interpretVoiceAlternatives(
+                [{ transcript: 'cancel', confidence: 0.9 }, { transcript: 'four', confidence: 0.7 }],
+                s0
+            );
+            assert(
+                topLevelCancelWithAlt.type === 'NEEDS_FOLLOW_UP' &&
+                topLevelCancelWithAlt.followUp.kind === 'CLARIFY_UNMAPPED',
+                'Top-level "cancel" alt[0] must fail closed to CLARIFY_UNMAPPED and block rank-2 "four"',
+                topLevelCancelWithAlt
+            );
         }
 
         // =====================================================================
@@ -1307,6 +2074,78 @@ export async function runVoiceTests(): Promise<void> {
             assertEqual(gameState.match.liveInnings.currentBatsman1, 'Gill', 'Gill placed in slot 1');
             assertEqual(getVoiceControllerState().followUp, null, 'Follow-up cleared after batter selected');
             assertEqual(getVoiceControllerState().status, 'APPLIED', 'Status transitions to APPLIED');
+
+            // Phase 2 (Task 2.2): NEXT_BATTER N-best recovery, fail-closed, and player-name purity
+            mountLiveVoiceState();
+            handleVoiceRecognitionAlternatives([{ transcript: 'bowled', confidence: 0.95 }]);
+            const nextBatFollow = getVoiceControllerState().followUp;
+            assert(nextBatFollow?.kind === 'NEXT_BATTER', 'NEXT_BATTER follow-up open for N-best checks', nextBatFollow);
+            const nextBatConflict = interpretVoiceAlternatives(
+                [
+                    { transcript: 'blur', confidence: 0.9 },
+                    { transcript: 'Gill', confidence: 0.85 },
+                    { transcript: 'Surya', confidence: 0.80 }
+                ],
+                gameState,
+                nextBatFollow
+            );
+            assert(
+                nextBatConflict.type === 'NEEDS_FOLLOW_UP' && nextBatConflict.followUp.kind === 'NEXT_BATTER',
+                'NEXT_BATTER fails closed when rank-2 "Gill" conflicts with rank-3 "Surya"',
+                nextBatConflict
+            );
+            const nextBatNeg = interpretVoiceAlternatives(
+                [{ transcript: 'not Gill', confidence: 0.9 }, { transcript: 'Gill', confidence: 0.85 }],
+                gameState,
+                nextBatFollow
+            );
+            assert(
+                nextBatNeg.type === 'NEEDS_FOLLOW_UP' && nextBatNeg.followUp.kind === 'NEXT_BATTER',
+                'NEXT_BATTER alt[0] "not Gill" must block fallback to "Gill"',
+                nextBatNeg
+            );
+            const nextBatUncertain = interpretVoiceAlternatives(
+                [{ transcript: 'Gill or Surya', confidence: 0.9 }, { transcript: 'Gill', confidence: 0.85 }],
+                gameState,
+                nextBatFollow
+            );
+            assert(
+                nextBatUncertain.type === 'NEEDS_FOLLOW_UP' && nextBatUncertain.followUp.kind === 'NEXT_BATTER',
+                'NEXT_BATTER alt[0] "Gill or Surya" must block fallback to "Gill"',
+                nextBatUncertain
+            );
+            const nextBatRecover = handleVoiceRecognitionAlternatives([
+                { transcript: 'gild', confidence: 0.9 },
+                { transcript: 'Gill', confidence: 0.85 }
+            ]);
+            assertEqual(nextBatRecover.applied, true, 'NEXT_BATTER N-best recovers rank-2 "Gill" when alt[0] is "gild"');
+            assertEqual(gameState.match.liveInnings.currentBatsman1, 'Gill', 'NEXT_BATTER N-best sets Gill in slot 1');
+
+            mountLiveVoiceState({
+                team1Players: ['Rohit', 'Virat', 'White', 'Noble'],
+                currentBatsman1: '',
+                currentBatsman2: 'Virat',
+                wickets: 1,
+                outBatsmen: ['Rohit']
+            });
+            const pureBatFollow = evaluatePostDeliveryFollowUp(gameState);
+            assert(pureBatFollow?.kind === 'NEXT_BATTER', 'NEXT_BATTER open with White and Noble eligible', pureBatFollow);
+            const pickPureWhite = interpretVoiceAlternatives([{ transcript: 'White', confidence: 0.92 }], gameState, pureBatFollow);
+            assert(
+                pickPureWhite.type === 'APPLY_ACTION' &&
+                pickPureWhite.action.type === 'CHANGE_BATSMAN' &&
+                pickPureWhite.action.payload.name === 'White',
+                'NEXT_BATTER selects literal player "White" without ASR corruption',
+                pickPureWhite
+            );
+            const pickPureNoble = interpretVoiceAlternatives([{ transcript: 'Noble', confidence: 0.92 }], gameState, pureBatFollow);
+            assert(
+                pickPureNoble.type === 'APPLY_ACTION' &&
+                pickPureNoble.action.type === 'CHANGE_BATSMAN' &&
+                pickPureNoble.action.payload.name === 'Noble',
+                'NEXT_BATTER selects literal player "Noble" without ASR corruption',
+                pickPureNoble
+            );
 
             // 3. Post-over NEXT_BOWLER + Clause 12/13 consecutive & quota rejections
             mountLiveVoiceState({
@@ -1542,42 +2381,55 @@ export async function runVoiceTests(): Promise<void> {
             );
 
             // 1. Tap #voice-ptt-btn -> LISTENING -> interim (no mutation) -> final (immediate apply) -> onend (no clobber)
-            mockElements['voice-ptt-btn'].click();
-            const rec1 = harness.latest();
-            assertEqual(rec1.startCalls, 1, 'Clicking #voice-ptt-btn calls recognition.start()');
-            assertEqual(rec1.continuous, false, 'recognition.continuous must be false');
-            assertEqual(rec1.interimResults, true, 'recognition.interimResults must be true');
-            assertEqual(rec1.maxAlternatives, 3, 'recognition.maxAlternatives must be 3');
+            // Task 3.2: verify mic-open does NOT invoke audioSynth.playKeyClick (speaker bleed), while delivery apply DOES
+            let keyClickCalls = 0;
+            const origPlayKeyClick = audioSynth.playKeyClick.bind(audioSynth);
+            audioSynth.playKeyClick = () => {
+                keyClickCalls++;
+            };
+            try {
+                mockElements['voice-ptt-btn'].click();
+                assertEqual(keyClickCalls, 0, 'Task 3.2: Opening mic via toggleVoicePushToTalk must NOT call audioSynth.playKeyClick()');
 
-            rec1.emitStart();
-            assertEqual(getVoiceControllerState().status, 'LISTENING', 'onstart sets status=LISTENING');
-            assert(
-                String(mockElements['voice-status-badge']?.textContent || '').includes('[LISTENING]'),
-                'Listening badge must display [LISTENING]',
-                mockElements['voice-status-badge']?.textContent
-            );
-            assertEqual(mockElements['voice-ptt-btn']?.getAttribute('aria-pressed'), 'true', 'aria-pressed=true while listening');
+                const rec1 = harness.latest();
+                assertEqual(rec1.startCalls, 1, 'Clicking #voice-ptt-btn calls recognition.start()');
+                assertEqual(rec1.continuous, false, 'recognition.continuous must be false');
+                assertEqual(rec1.interimResults, true, 'recognition.interimResults must be true');
+                assertEqual(rec1.maxAlternatives, 5, 'Task 3.2: recognition.maxAlternatives must be 5');
 
-            rec1.emitInterim('two');
-            assert(
-                String(mockElements['voice-transcript-display']?.textContent || '').includes('two'),
-                'Interim result updates #voice-transcript-display',
-                mockElements['voice-transcript-display']?.textContent
-            );
-            assertEqual(gameState.match.liveInnings.score, 0, 'Interim result must NOT mutate score');
+                rec1.emitStart();
+                assertEqual(getVoiceControllerState().status, 'LISTENING', 'onstart sets status=LISTENING');
+                assert(
+                    String(mockElements['voice-status-badge']?.textContent || '').includes('[LISTENING]'),
+                    'Listening badge must display [LISTENING]',
+                    mockElements['voice-status-badge']?.textContent
+                );
+                assertEqual(mockElements['voice-ptt-btn']?.getAttribute('aria-pressed'), 'true', 'aria-pressed=true while listening');
 
-            rec1.emitFinal([{ transcript: 'two runs', confidence: 0.94 }]);
-            assertEqual(gameState.match.liveInnings.score, 2, 'Final result immediately updates score to 2');
-            assertEqual(gameState.match.liveInnings.balls, 1, 'Final result increments legal balls to 1');
-            assertEqual(getVoiceControllerState().status, 'APPLIED', 'Clear utterance transitions to APPLIED');
-            assert(
-                String(mockElements['voice-status-badge']?.textContent || '').includes('[APPLIED]'),
-                'Applied badge must display [APPLIED]',
-                mockElements['voice-status-badge']?.textContent
-            );
+                rec1.emitInterim('two');
+                assert(
+                    String(mockElements['voice-transcript-display']?.textContent || '').includes('two'),
+                    'Interim result updates #voice-transcript-display',
+                    mockElements['voice-transcript-display']?.textContent
+                );
+                assertEqual(gameState.match.liveInnings.score, 0, 'Interim result must NOT mutate score');
 
-            rec1.emitEnd();
-            assertEqual(getVoiceControllerState().status, 'APPLIED', 'Trailing onend must NOT overwrite APPLIED status');
+                rec1.emitFinal([{ transcript: 'two runs', confidence: 0.94 }]);
+                assertEqual(gameState.match.liveInnings.score, 2, 'Final result immediately updates score to 2');
+                assertEqual(gameState.match.liveInnings.balls, 1, 'Final result increments legal balls to 1');
+                assert(keyClickCalls >= 1, `Task 3.2: Valid delivery must still invoke playDeliveryFeedback / playKeyClick (got ${keyClickCalls})`);
+                assertEqual(getVoiceControllerState().status, 'APPLIED', 'Clear utterance transitions to APPLIED');
+                assert(
+                    String(mockElements['voice-status-badge']?.textContent || '').includes('[APPLIED]'),
+                    'Applied badge must display [APPLIED]',
+                    mockElements['voice-status-badge']?.textContent
+                );
+
+                rec1.emitEnd();
+                assertEqual(getVoiceControllerState().status, 'APPLIED', 'Trailing onend must NOT overwrite APPLIED status');
+            } finally {
+                audioSynth.playKeyClick = origPlayKeyClick;
+            }
 
             // 2. Tap-to-stop while LISTENING -> stop() + PROCESSING -> onend with no result returns cleanly to IDLE
             mockElements['voice-ptt-btn'].click();
@@ -1738,6 +2590,137 @@ export async function runVoiceTests(): Promise<void> {
             const started = toggleVoicePushToTalk();
             assertEqual(started, false, 'Synchronous recognition.start() throw returns false cleanly');
             assertEqual(getVoiceControllerState().status, 'ERROR', 'Synchronous recognition.start() throw transitions to ERROR');
+
+            // 6. Phase 3 (Task 3.1): Interim-only onend recovery, abort/error guards & multi-segment isFinal aggregation
+            setVoiceRecognitionFactory(harness.factory);
+
+            // 6a. Interim-only single-syllable delivery: 'dot' -> onend -> CONFIRM_DELIVERY(LOW_CONFIDENCE, ADD_RUNS 0), confirm applies
+            mountLiveVoiceState({ score: 0, balls: 0 });
+            mockElements['voice-ptt-btn'].click();
+            const recDot = harness.latest();
+            recDot.emitStart();
+            recDot.emitInterim('dot');
+            recDot.emitEnd();
+            assertEqual(gameState.match.liveInnings.balls, 0, 'Task 3.1: Interim-only dot must NOT mutate balls before confirmation');
+            const dotFollow = getVoiceControllerState().followUp;
+            assert(
+                dotFollow?.kind === 'CONFIRM_DELIVERY' &&
+                dotFollow.reason === 'LOW_CONFIDENCE' &&
+                dotFollow.action.type === 'ADD_RUNS' &&
+                dotFollow.action.payload.runs === 0,
+                'Task 3.1: Interim-only "dot" onend recovers into CONFIRM_DELIVERY(LOW_CONFIDENCE, ADD_RUNS 0)',
+                dotFollow
+            );
+            const confirmDotBtn = collectButtons(mockElements['voice-followup-actions']).find(
+                b => b.getAttribute('data-voice-action') === 'confirm-apply'
+            );
+            assert(confirmDotBtn, 'Task 3.1: Expected confirm-apply button for recovered dot delivery');
+            confirmDotBtn.click();
+            assertEqual(gameState.match.liveInnings.balls, 1, 'Task 3.1: Confirming recovered dot applies ADD_RUNS(0) and increments balls');
+            assertEqual(gameState.match.liveInnings.score, 0, 'Task 3.1: Confirmed dot keeps score at 0');
+
+            // 6b. Interim-only structured follow-up: 'byes' -> onend -> EXTRA_RUNS_COUNT(bye)
+            mountLiveVoiceState();
+            mockElements['voice-ptt-btn'].click();
+            const recByes = harness.latest();
+            recByes.emitStart();
+            recByes.emitInterim('byes');
+            recByes.emitEnd();
+            const byesFollow = getVoiceControllerState().followUp;
+            assert(
+                byesFollow?.kind === 'EXTRA_RUNS_COUNT' && byesFollow.deliveryType === 'bye',
+                'Task 3.1: Interim-only "byes" onend recovers into EXTRA_RUNS_COUNT(bye)',
+                byesFollow
+            );
+
+            // 6c. Abort safety: abortVoiceCapture(true) and abortVoiceCapture(false) + late onend must NOT recover interim
+            mountLiveVoiceState({ score: 5 });
+            mockElements['voice-ptt-btn'].click();
+            const recAbortTrue = harness.latest();
+            recAbortTrue.emitStart();
+            recAbortTrue.emitInterim('six');
+            abortVoiceCapture(true);
+            assertEqual(getVoiceControllerState().status, 'IDLE', 'Task 3.1: abortVoiceCapture(true) resets status to IDLE');
+            assertEqual(getVoiceControllerState().followUp, null, 'Task 3.1: abortVoiceCapture(true) leaves zero follow-up');
+            assertEqual(gameState.match.liveInnings.score, 5, 'Task 3.1: abortVoiceCapture(true) causes zero score mutation');
+
+            mountLiveVoiceState({ score: 5 });
+            mockElements['voice-ptt-btn'].click();
+            const recAbortFalse = harness.latest();
+            recAbortFalse.emitStart();
+            const cachedAbortOnEnd = recAbortFalse.onend;
+            assert(typeof cachedAbortOnEnd === 'function', 'Task 3.1: Active recognition must bind onend handler');
+            recAbortFalse.emitInterim('six');
+            abortVoiceCapture(false);
+            cachedAbortOnEnd();
+            assertEqual(getVoiceControllerState().status, 'IDLE', 'Task 3.1: abortVoiceCapture(false) + late onend stays IDLE');
+            assertEqual(getVoiceControllerState().followUp, null, 'Task 3.1: abortVoiceCapture(false) + late onend leaves zero follow-up');
+            assertEqual(gameState.match.liveInnings.score, 5, 'Task 3.1: abortVoiceCapture(false) + late onend causes zero score mutation');
+
+            // 6d. Error safety: emitError('no-speech') -> emitEnd() must NOT recover interim 'four'
+            mountLiveVoiceState({ score: 5 });
+            mockElements['voice-ptt-btn'].click();
+            const recErrFour = harness.latest();
+            recErrFour.emitStart();
+            recErrFour.emitInterim('four');
+            recErrFour.emitError('no-speech');
+            recErrFour.emitEnd();
+            assertEqual(getVoiceControllerState().status, 'ERROR', 'Task 3.1: Error followed by onend keeps status=ERROR');
+            assertEqual(getVoiceControllerState().followUp, null, 'Task 3.1: Error followed by onend must NOT recover interim');
+            assertEqual(gameState.match.liveInnings.score, 5, 'Task 3.1: Error followed by onend causes zero score mutation');
+
+            // 6e. Multi-segment isFinal aggregation (rank 0 combination + secondary alternative combination)
+            mountLiveVoiceState({ score: 0, balls: 0 });
+            mockElements['voice-ptt-btn'].click();
+            const recMultiNb = harness.latest();
+            recMultiNb.emitStart();
+            recMultiNb.onresult?.({
+                resultIndex: 0,
+                results: {
+                    length: 2,
+                    0: {
+                        isFinal: true,
+                        length: 2,
+                        0: { transcript: 'no', confidence: 0.9 },
+                        1: { transcript: 'know', confidence: 0.5 }
+                    },
+                    1: {
+                        isFinal: true,
+                        length: 1,
+                        0: { transcript: 'ball', confidence: 0.85 }
+                    }
+                }
+            });
+            recMultiNb.emitEnd();
+            assertEqual(gameState.match.liveInnings.score, 1, 'Task 3.1: Multi-segment ["no", "ball"] records No-ball (1 run)');
+            assertEqual(gameState.match.liveInnings.extras.noballs, 1, 'Task 3.1: Multi-segment ["no", "ball"] credits noballs=1');
+            assertEqual(gameState.match.liveInnings.balls, 0, 'Task 3.1: Multi-segment ["no", "ball"] does not add legal ball');
+
+            mountLiveVoiceState({ score: 0, balls: 0 });
+            mockElements['voice-ptt-btn'].click();
+            const recMultiAlt = harness.latest();
+            recMultiAlt.emitStart();
+            recMultiAlt.onresult?.({
+                resultIndex: 0,
+                results: {
+                    length: 2,
+                    0: {
+                        isFinal: true,
+                        length: 2,
+                        0: { transcript: 'blur', confidence: 0.9 },
+                        1: { transcript: 'two', confidence: 0.8 }
+                    },
+                    1: {
+                        isFinal: true,
+                        length: 2,
+                        0: { transcript: 'ice', confidence: 0.85 },
+                        1: { transcript: 'byes', confidence: 0.82 }
+                    }
+                }
+            });
+            recMultiAlt.emitEnd();
+            assertEqual(gameState.match.liveInnings.score, 2, 'Task 3.1: Multi-segment secondary alternative combination applies 2 byes');
+            assertEqual(gameState.match.liveInnings.extras.byes, 2, 'Task 3.1: Multi-segment secondary alternative credits byes=2');
         }
 
         // =====================================================================
@@ -1839,6 +2822,71 @@ export async function runVoiceTests(): Promise<void> {
             );
             assertEqual(mockElements['voice-ptt-btn']?.disabled, true, 'Unsupported browser disables #voice-ptt-btn');
             assertEqual(toggleVoicePushToTalk(), false, 'toggleVoicePushToTalk returns false cleanly when unsupported');
+
+            // Task 3.3: renderFollowUpCard() memoization against live-sync churn + immediate clearing on change/demotion
+            setVoiceRecognitionFactory(harness.factory);
+            mountLiveVoiceState({ score: 10 });
+            updateLiveSession({
+                matchId: 'm_voice_memo',
+                isLive: true,
+                role: 'UMPIRE',
+                writeKey: 'wk_voice_memo',
+                umpireClientId: 'c_voice_memo',
+                status: 'SYNCED',
+                seq: 1
+            });
+            syncVoiceScoringVisibility();
+
+            handleVoiceRecognitionAlternatives([{ transcript: 'byes', confidence: 0.94 }]);
+            assertEqual(getVoiceControllerState().followUp?.kind, 'EXTRA_RUNS_COUNT', 'Task 3.3: EXTRA_RUNS_COUNT(byes) open before sync churn');
+            const buttonsBeforeSync = collectButtons(mockElements['voice-followup-actions']);
+            assert(buttonsBeforeSync.length > 0, 'Task 3.3: Expected follow-up buttons rendered for EXTRA_RUNS_COUNT');
+            const btnBefore = buttonsBeforeSync[0];
+
+            updateLiveSession({ status: 'SYNCING' });
+            updateLiveSession({ status: 'SYNCED', seq: 2 });
+            const buttonsAfterSync = collectButtons(mockElements['voice-followup-actions']);
+            assertEqual(
+                buttonsAfterSync[0],
+                btnBefore,
+                'Task 3.3: Live-sync SYNCING/SYNCED status churn must preserve exact follow-up button DOM node reference'
+            );
+
+            // Changing follow-up (e.g. switching to RUN_OUT_DETAILS and advancing batter selection) MUST re-render new buttons
+            handleVoiceFollowUpAction({ kind: 'CANCEL' });
+            handleVoiceRecognitionAlternatives([{ transcript: 'run out', confidence: 0.94 }]);
+            assertEqual(getVoiceControllerState().followUp?.kind, 'RUN_OUT_DETAILS', 'Task 3.3: RUN_OUT_DETAILS opens');
+            const runOutBtnBefore = collectButtons(mockElements['voice-followup-actions'])[0];
+            assert(runOutBtnBefore !== btnBefore, 'Task 3.3: Switching follow-up kind creates new DOM button nodes');
+            handleVoiceFollowUpAction({ kind: 'RUN_OUT_BATTER', isStriker: true });
+            const runOutBtnAfter = collectButtons(mockElements['voice-followup-actions'])[0];
+            assert(runOutBtnAfter !== runOutBtnBefore, 'Task 3.3: Advancing RUN_OUT_DETAILS re-renders follow-up button nodes');
+            assertEqual(
+                runOutBtnAfter.getAttribute('aria-pressed'),
+                'true',
+                'Task 3.3: Re-rendered Striker button reflects aria-pressed=true'
+            );
+
+            // Demoting to SPECTATOR immediately clears and hides #voice-followup-card
+            const takeoverMemo = createLiveMatchPacket('m_voice_memo', 'wk_voice_memo', 3, gameState, Date.now());
+            takeoverMemo.umpireClientId = 'c_voice_memo_other';
+            demoteUmpireToSpectator('m_voice_memo', takeoverMemo);
+            assert(mockElements['voice-followup-card']?.classList.contains('d-none'), 'Task 3.3: Spectator demotion adds d-none');
+            assertEqual(
+                mockElements['voice-followup-card']?.getAttribute('aria-hidden'),
+                'true',
+                'Task 3.3: Spectator demotion sets aria-hidden="true"'
+            );
+            assertEqual(
+                collectButtons(mockElements['voice-followup-actions']).length,
+                0,
+                'Task 3.3: Spectator demotion clears all follow-up action buttons'
+            );
+            assertEqual(
+                mockElements['voice-followup-prompt']?.textContent,
+                '',
+                'Task 3.3: Spectator demotion clears follow-up prompt text'
+            );
         }
 
         // =====================================================================

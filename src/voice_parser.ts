@@ -72,6 +72,7 @@ export type VoiceFollowUp =
         prompt: string;
         summary: string;
         action: Action;
+        dismissalKind?: VoiceStandardDismissalKind | 'runout';
         reason: 'LOW_CONFIDENCE' | 'NOBALL_LEGBYE_AS_BYE' | 'RUNOUT_LEGBYE_AS_BYE' | 'WIDE_PENALTY_SINGLE_OPTION';
         stateFingerprint: string;
       }
@@ -196,6 +197,8 @@ const NEGATIVE_WORD_RE = /\b(?:minus|negative)\b/;
 const DISMISSAL_NEGATION_RE = /\b(?:not|no|never|neither|dropped|drop|missed|miss|almost|nearly|survived|safe|wasnt|isnt|didnt|dont|cant|bump|bounced|bouncing)\b/;
 
 const FOLLOWUP_NEGATION_RE = /\b(?:not|no|never|neither|dont|isnt|wasnt|didnt|cant)\b/;
+
+const STRONG_NEGATION_RE = /\b(?:not|never|neither|dont|isnt|wasnt|didnt|cant)\b/;
 
 const STANDARD_WICKET_ALLOWED_WORDS = new Set<string>([
     'bowled', 'caught', 'catch', 'lbw', 'leg', 'before', 'stumped', 'stumping',
@@ -438,6 +441,7 @@ function maybeWrapLowConfidence(
             prompt: `Low confidence (${pct}%): confirm "${outcome.summary}"?`,
             summary: outcome.summary,
             action: outcome.action,
+            ...(outcome.dismissalKind ? { dismissalKind: outcome.dismissalKind } : {}),
             reason: 'LOW_CONFIDENCE',
             stateFingerprint: ctx.stateFingerprint
         }
@@ -638,6 +642,16 @@ export function extractVoiceMatchContext(state: GameState): VoiceMatchContext {
         settings,
         stateFingerprint: buildStateFingerprint(state)
     };
+}
+
+function preprocessDeliveryDictation(raw: string): string {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (trimmed === '.') {
+        return 'dot';
+    }
+    return raw.replace(/(^|\s)\.(?=\s|$)/g, '$1dot');
 }
 
 export function normalizeTranscript(raw: string): string {
@@ -896,7 +910,7 @@ function parseWideDelivery(work: string, transcript: string, ctx: VoiceMatchCont
     const widePenalty = ctx.settings.widePenalty;
 
     // 1. Bare wide (extraRuns: 0) — semantic "single wide" evaluated BEFORE generic count extraction.
-    const bareWideRe = /^(?:wide(?:\s+ball)?|(?:1|one|single)\s+wide(?:\s+ball)?|wide(?:\s+ball)?\s+(?:(?:plus|and|with)\s+)?(?:0|zero|nil|none|naught|nought|dot(?:\s+ball)?|no\s+runs?))$/;
+    const bareWideRe = /^(?:wides?|wide\s+balls?|(?:1|one|single)\s+wide(?:\s+balls?)?|wide(?:\s+balls?)?\s+(?:(?:plus|and|with)\s+)?(?:0|zero|nil|none|naught|nought|dot(?:\s+ball)?|no\s+runs?))$/;
     if (bareWideRe.test(work)) {
         return {
             type: 'APPLY_ACTION',
@@ -967,8 +981,8 @@ function parseWideDelivery(work: string, transcript: string, ctx: VoiceMatchCont
         }
     }
 
-    // 4. Cricket plural total ("2 wides".."7 wides", "five wides").
-    const pluralTotalMatch = work.match(/^([a-z0-9]+)\s+wides$/);
+    // 4. Cricket plural total ("2 wides".."7 wides", "five wides", "2 wide balls").
+    const pluralTotalMatch = work.match(/^([a-z0-9]+)\s+(?:wides|wide\s+balls)$/);
     if (pluralTotalMatch) {
         const total = parseSpokenCount(pluralTotalMatch[1]);
         if (total !== null && total >= 2 && total <= 7) {
@@ -993,9 +1007,9 @@ function parseWideDelivery(work: string, transcript: string, ctx: VoiceMatchCont
         return makeClarifyUnmapped(transcript, `Wide count out of range in "${transcript}".`, ctx);
     }
 
-    // 5. Ambiguous bare "wide <1..6>" / "wide <one..six>" or singular "<2..6> wide".
+    // 5. Ambiguous bare "wide <1..6>" / "wide for <1..6>" / "wide <one..six>" or singular "<2..6> wide".
     const ambiguousMatch =
-        work.match(/^wide(?:\s+ball)?\s+([a-z0-9]+)$/) ||
+        work.match(/^wide(?:\s+ball)?(?:\s+for)?\s+([a-z0-9]+)$/) ||
         work.match(/^([a-z0-9]+)\s+wide(?:\s+ball)?$/);
     if (ambiguousMatch) {
         const spokenNumber = parseSpokenCount(ambiguousMatch[1]);
@@ -1243,7 +1257,8 @@ function parseRunOutDelivery(
     transcript: string,
     ctx: VoiceMatchContext
 ): VoiceParseOutcome {
-    const detected = detectActiveBatterInPhrase(work, ctx.striker, ctx.nonStriker);
+    const withoutAttribution = stripAttributionClause(work);
+    const detected = detectActiveBatterInPhrase(withoutAttribution, ctx.striker, ctx.nonStriker);
     if (detected.conflicting) {
         return makeClarifyUnmapped(transcript, `Conflicting batters mentioned in "${transcript}".`, ctx);
     }
@@ -1318,6 +1333,7 @@ function parseRunOutDelivery(
                             pendingRunOutStriker: isStriker
                         }
                     },
+                    dismissalKind: 'runout',
                     reason: 'RUNOUT_LEGBYE_AS_BYE',
                     stateFingerprint: ctx.stateFingerprint
                 }
@@ -1610,25 +1626,158 @@ function parseRunsDelivery(work: string, transcript: string, ctx: VoiceMatchCont
     };
 }
 
-function parseDeliveryCore(transcript: string, state: GameState, ctx: VoiceMatchContext): VoiceParseOutcome {
-    const normalized = normalizeTranscript(transcript);
-    const cleaned = stripLeadingFillers(normalized);
+function buildGuardedPlayerTokens(state: GameState, ctx: VoiceMatchContext): Set<string> {
+    const guarded = new Set<string>();
+    const names: string[] = [
+        ...(state.match?.team1?.players ?? []),
+        ...(state.match?.team2?.players ?? []),
+        ctx.striker,
+        ctx.nonStriker,
+        ctx.bowler,
+        ...ctx.eligibleBatters,
+        ...ctx.selectableBowlers
+    ];
+    for (const name of names) {
+        if (typeof name !== 'string' || !name.trim()) continue;
+        const norm = normalizeTranscript(name);
+        if (!norm) continue;
+        for (const tok of norm.split(/\s+/)) {
+            if (tok) guarded.add(tok);
+        }
+    }
+    return guarded;
+}
 
-    if (!cleaned) {
+function normalizeDeliveryAsrTranscript(cleaned: string, state: GameState, ctx: VoiceMatchContext): string {
+    const guarded = buildGuardedPlayerTokens(state, ctx);
+
+    // Attribution-tail protection: preserve trailing "by <fielder/bowler>" verbatim before ASR rewrites.
+    const attrMatch = cleaned.match(
+        /^(.*?\b(?:caught|catch|bowled|stumped|stumping|run\s+out|ran\s+out|dismissed|court|cot|bold|bald|stumps?)\b(?:\s+(?!by\b)[a-z0-9]+)*)(\s+by\s+.+)$/
+    );
+    let s = attrMatch ? attrMatch[1] : cleaned;
+    const attrTail = attrMatch ? attrMatch[2] : '';
+
+    // Pass 1: Structural & cricket-specific ASR mishearings (player-token guarded where ambiguous).
+    s = s.replace(/\b(?:white\s+balls|whiteballs|wideballs|(?:wide|white)\s+bowls|wild\s+balls)\b/g, 'wide balls');
+    s = s.replace(/\b(?:white\s+ball|whiteball|wideball|(?:wide|white)\s+bowl|wild\s+ball)\b/g, 'wide ball');
+    if (!guarded.has('white') && !guarded.has('whites')) {
+        s = s.replace(/\bwhites\b/g, 'wides');
+        s = s.replace(/\bwhite\b/g, 'wide');
+    }
+
+    s = s.replace(/\b(?:know\s+balls?|knowballs?|no\s+bowls?|nobowls?|know\s+bowls?|no\s+bulls?)\b/g, 'no ball');
+    if (!guarded.has('nobel') && !guarded.has('nobels')) {
+        s = s.replace(/\bnobels?\b/g, 'no ball');
+    }
+    if (!guarded.has('noble') && !guarded.has('nobles')) {
+        s = s.replace(/\bnobles?\b/g, 'no ball');
+    }
+
+    s = s.replace(/\b(?:dotballs?|dot\s+bowls?)\b/g, 'dot ball');
+    s = s.replace(/\bdots\b/g, 'dot');
+    s = s.replace(/\b(?:dart|dote|dott)\s+(?:ball|bowl)\b/g, 'dot ball');
+    if (!guarded.has('dart')) s = s.replace(/\bdart\b/g, 'dot');
+    if (!guarded.has('dote')) s = s.replace(/\bdote\b/g, 'dot');
+    if (!guarded.has('dott')) s = s.replace(/\bdott\b/g, 'dot');
+    s = s.replace(/\b(?:dark|dog|dock|doc|doubt|got|thought|god)\s+balls?\b/g, 'dot ball');
+
+    s = s.replace(/\bran\s+outs?\b/g, 'run out');
+    if (!guarded.has('wickets')) s = s.replace(/\bwickets\b/g, 'wicket');
+    if (!guarded.has('wicked')) s = s.replace(/\bwicked\b/g, 'wicket');
+    if (!guarded.has('stump') && !guarded.has('stumps')) s = s.replace(/\bstumps?\b/g, 'stumped');
+    if (!guarded.has('bold')) s = s.replace(/\bbold\b/g, 'bowled');
+    if (!guarded.has('bald')) s = s.replace(/\bbald\b/g, 'bowled');
+    s = s.replace(/\bcourt\s+(behind|and\s+bowled|and\s+bold|out)\b/g, (_m, tail: string) =>
+        `caught ${tail.replace(/\s+/g, ' ') === 'and bold' ? 'and bowled' : tail}`
+    );
+    if (attrTail) s = s.replace(/\bcourt$/, 'caught');
+    if (!guarded.has('cot')) s = s.replace(/\bcot\b/g, 'caught');
+
+    s = s.replace(/\bleg\s+(?:buys|bias|bytes|bays)\b/g, 'leg byes');
+    s = s.replace(/\bleg\s+(?:buy|by|bi|byte)\b/g, 'leg bye');
+    if (!guarded.has('buys')) s = s.replace(/\bbuys\b/g, 'byes');
+    if (!guarded.has('bias')) s = s.replace(/\bbias\b/g, 'byes');
+    if (!guarded.has('bytes')) s = s.replace(/\bbytes\b/g, 'byes');
+    if (!guarded.has('buy')) s = s.replace(/\bbuy\b/g, 'bye');
+    if (!guarded.has('byte')) s = s.replace(/\bbyte\b/g, 'bye');
+
+    const hasDismissalInPrefix = /\b(?:bowled|caught|catch|lbw|leg\s+before(?:\s+wicket)?|stumped|stumping|hit\s*wicket|wicket|out|run\s*outs?|dismissed|gone|howzat|howz\s*that)\b/.test(s);
+    if (!hasDismissalInPrefix) {
+        if (!guarded.has('by')) s = s.replace(/\bby\b/g, 'bye');
+        if (!guarded.has('bi')) s = s.replace(/\bbi\b/g, 'bye');
+    }
+
+    if (!guarded.has('fours')) s = s.replace(/\bfours\b/g, '4');
+    if (!guarded.has('sixes')) s = s.replace(/\bsixes\b/g, '6');
+    if (!guarded.has('singles')) s = s.replace(/\bsingles\b/g, '1');
+    if (!guarded.has('doubles')) s = s.replace(/\bdoubles\b/g, '2');
+    if (!guarded.has('triples')) s = s.replace(/\btriples\b/g, '3');
+
+    // Pass 2: No-other-number & positional homophones.
+    const hasExistingNumber = extractAllNumbers(s).length > 0;
+    if (!hasExistingNumber) {
+        if (!guarded.has('won')) {
+            if (/^won(?:\s+runs?)?$/.test(s)) {
+                s = s.replace(/^won\b/, '1');
+            }
+            s = s.replace(/(^|\s)won\s+(?=(?:leg\s*)?(?:byes?|lbs?|wides?)\b)/g, '$11 ');
+            s = s.replace(
+                /^(wide(?:\s+ball)?|no\s*balls?)((?:\s+(?:plus|and|with))?)\s+won(?=$|\s+(?:runs?|byes?|leg\s*byes?|lbs?|off\s+the\s+bat|bat|batter|batsman)$)/,
+                '$1$2 1'
+            );
+            s = s.replace(/^(bye|byes|leg\s*byes?|lbs?)\s+for\s+won$/, '$1 for 1');
+            s = s.replace(/^(.*?\brun\s*out\b.*?)\bwon\b(.*)$/, '$11$2');
+        }
+        if (!guarded.has('for') && !guarded.has('fore')) {
+            if (/^(?:for|fore)(?:\s+runs?)?$/.test(s)) {
+                s = s.replace(/^(?:for|fore)\b/, '4');
+            }
+            s = s.replace(/(^|\s)(?:for|fore)\s+(?=(?:leg\s*)?(?:byes?|lbs?)\b)/g, '$14 ');
+            s = s.replace(
+                /^(wide(?:\s+ball)?|no\s*balls?)((?:\s+(?:plus|and|with))?)\s+(?:for|fore)(?=$|\s+(?:runs?|byes?|leg\s*byes?|lbs?|off\s+the\s+bat|bat|batter|batsman)$)/,
+                '$1$2 4'
+            );
+            s = s.replace(/^(bye|byes|leg\s*byes?|lbs?)\s+for\s+(?:for|fore)$/, '$1 for 4');
+        }
+        if (!guarded.has('to') && !guarded.has('too')) {
+            if (/^(?:to|too)(?:\s+runs?)?$/.test(s)) {
+                s = s.replace(/^(?:to|too)\b/, '2');
+            }
+            s = s.replace(/(^|\s)(?:to|too)\s+(?=(?:leg\s*)?(?:byes?|lbs?|wides?)\b)/g, '$12 ');
+            s = s.replace(
+                /^(wide(?:\s+ball)?|no\s*balls?)((?:\s+(?:plus|and|with))?)\s+(?:to|too)(?=$|\s+(?:runs?|byes?|leg\s*byes?|lbs?|off\s+the\s+bat|bat|batter|batsman)$)/,
+                '$1$2 2'
+            );
+            s = s.replace(/^(bye|byes|leg\s*byes?|lbs?)\s+for\s+(?:to|too)$/, '$1 for 2');
+        }
+    }
+
+    return `${s.replace(/\s+/g, ' ').trim()}${attrTail}`;
+}
+
+function parseDeliveryCore(transcript: string, state: GameState, ctx: VoiceMatchContext): VoiceParseOutcome {
+    const preprocessed = preprocessDeliveryDictation(transcript);
+    const normalized = normalizeTranscript(preprocessed);
+    const cleanedRaw = stripLeadingFillers(normalized);
+
+    if (!cleanedRaw) {
         return makeClarifyUnmapped(transcript, 'Empty or unrecognized speech.', ctx);
     }
 
-    if (NEGATION_NOT_OUT_RE.test(cleaned)) {
+    if (NEGATION_NOT_OUT_RE.test(cleanedRaw)) {
         return makeClarifyUnmapped(transcript, 'Heard "not out" — no delivery was recorded.', ctx);
     }
 
-    if (NEGATIVE_WORD_RE.test(cleaned)) {
+    if (NEGATIVE_WORD_RE.test(cleanedRaw)) {
         return makeClarifyUnmapped(transcript, 'Negative run counts are not valid.', ctx);
     }
 
-    if (UNCERTAINTY_RE.test(cleaned)) {
+    if (UNCERTAINTY_RE.test(cleanedRaw)) {
         return makeClarifyUnmapped(transcript, 'Utterance sounded uncertain or contained multiple options.', ctx);
     }
+
+    const cleaned = normalizeDeliveryAsrTranscript(cleanedRaw, state, ctx);
 
     // Collapse "caught and bowled" into a single "caught" marker BEFORE multi-dismissal checks.
     const work = cleaned.replace(/\bcaught\s+and\s+bowled\b/g, 'caught');
@@ -1871,19 +2020,13 @@ function validateConfirmAction(
             return makeClarifyUnmapped(transcript, 'Wide extra runs out of valid range (0–6).', ctx);
         }
     }
-    if (action.type === 'FINALIZE_DELIVERY' && action.payload.type === 'runout') {
-        return {
-            type: 'APPLY_ACTION',
-            action,
-            summary: followUp.summary,
-            dismissalKind: 'runout',
-            transcript
-        };
-    }
+    const dismissalKind = followUp.dismissalKind ??
+        (action.type === 'FINALIZE_DELIVERY' && action.payload.type === 'runout' ? 'runout' : undefined);
     return {
         type: 'APPLY_ACTION',
         action,
         summary: followUp.summary,
+        ...(dismissalKind ? { dismissalKind } : {}),
         transcript
     };
 }
@@ -1951,17 +2094,18 @@ export function resolveVoiceFollowUpUtterance(
             if (!ctx.readyForDelivery) {
                 return handlePreDeliveryReadiness(transcript, state, ctx, options?.confidence);
             }
-            if (NEGATION_NOT_OUT_RE.test(cleaned)) {
+            const dictatedNormalized = stripLeadingFillers(normalizeTranscript(preprocessDeliveryDictation(transcript)));
+            if (NEGATION_NOT_OUT_RE.test(dictatedNormalized)) {
                 return makeClarifyUnmapped(transcript, 'Heard "not out" — no wicket was recorded.', ctx);
             }
-            if (DISMISSAL_NEGATION_RE.test(cleaned.replace(/\bno\s+runs?\b/g, ' '))) {
+            if (DISMISSAL_NEGATION_RE.test(dictatedNormalized.replace(/\bno\s+runs?\b/g, ' '))) {
                 return makeClarifyUnmapped(
                     transcript,
                     `Negated or non-dismissal phrase heard in "${transcript}" — no wicket was recorded.`,
                     ctx
                 );
             }
-            if (UNCERTAINTY_RE.test(cleaned) || NEGATIVE_WORD_RE.test(cleaned)) {
+            if (UNCERTAINTY_RE.test(dictatedNormalized) || NEGATIVE_WORD_RE.test(dictatedNormalized)) {
                 return {
                     type: 'NEEDS_FOLLOW_UP',
                     transcript,
@@ -1973,7 +2117,8 @@ export function resolveVoiceFollowUpUtterance(
                 };
             }
 
-            const work = cleaned.replace(/\bcaught\s+and\s+bowled\b/g, 'caught');
+            const asrNormalized = normalizeDeliveryAsrTranscript(dictatedNormalized, state, ctx);
+            const work = asrNormalized.replace(/\bcaught\s+and\s+bowled\b/g, 'caught');
             if (/\bwides?\b|\bno\s*balls?\b/.test(work)) {
                 return makeClarifyUnmapped(
                     transcript,
@@ -2022,11 +2167,12 @@ export function resolveVoiceFollowUpUtterance(
             if (!ctx.readyForDelivery) {
                 return handlePreDeliveryReadiness(transcript, state, ctx, options?.confidence);
             }
+            const dictatedNormalized = stripLeadingFillers(normalizeTranscript(preprocessDeliveryDictation(transcript)));
             if (
-                NEGATION_NOT_OUT_RE.test(cleaned) ||
-                UNCERTAINTY_RE.test(cleaned) ||
-                NEGATIVE_WORD_RE.test(cleaned) ||
-                FOLLOWUP_NEGATION_RE.test(cleaned.replace(/\bno\s+runs?\b/g, ' '))
+                NEGATION_NOT_OUT_RE.test(dictatedNormalized) ||
+                UNCERTAINTY_RE.test(dictatedNormalized) ||
+                NEGATIVE_WORD_RE.test(dictatedNormalized) ||
+                FOLLOWUP_NEGATION_RE.test(dictatedNormalized.replace(/\bno\s+runs?\b/g, ' '))
             ) {
                 return {
                     type: 'NEEDS_FOLLOW_UP',
@@ -2041,7 +2187,9 @@ export function resolveVoiceFollowUpUtterance(
                 };
             }
 
-            if (/\bwides?\b|\bno\s*balls?\b/.test(cleaned)) {
+            const asrNormalized = normalizeDeliveryAsrTranscript(dictatedNormalized, state, ctx);
+
+            if (/\bwides?\b|\bno\s*balls?\b/.test(asrNormalized)) {
                 return makeClarifyUnmapped(
                     transcript,
                     'Combined wide/no-ball with a run-out is not supported as a single voice action.',
@@ -2049,7 +2197,7 @@ export function resolveVoiceFollowUpUtterance(
                 );
             }
 
-            const detected = detectActiveBatterInPhrase(cleaned, ctx.striker, ctx.nonStriker);
+            const detected = detectActiveBatterInPhrase(asrNormalized, ctx.striker, ctx.nonStriker);
             if (detected.conflicting) {
                 return {
                     type: 'NEEDS_FOLLOW_UP',
@@ -2128,6 +2276,7 @@ export function resolveVoiceFollowUpUtterance(
                                     pendingRunOutStriker: nextIsStriker
                                 }
                             },
+                            dismissalKind: 'runout',
                             reason: 'RUNOUT_LEGBYE_AS_BYE',
                             stateFingerprint: ctx.stateFingerprint
                         }
@@ -2313,8 +2462,7 @@ export function resolveVoiceFollowUpUtterance(
                 !cleaned ||
                 UNCERTAINTY_RE.test(cleaned) ||
                 NEGATIVE_WORD_RE.test(cleaned) ||
-                FOLLOWUP_NEGATION_RE.test(cleaned) ||
-                hasDisallowedWords(cleaned, WIDE_DISAMBIGUATE_ALLOWED_WORDS)
+                FOLLOWUP_NEGATION_RE.test(cleaned)
             ) {
                 return {
                     type: 'NEEDS_FOLLOW_UP',
@@ -2327,14 +2475,27 @@ export function resolveVoiceFollowUpUtterance(
                 };
             }
 
-            let resolvedExtraRuns: number | null = null;
-            const nums = extractAllNumbers(cleaned);
-            const hasPlusKeyword = /\b(?:plus|and|with|additional|extra|more)\b/.test(cleaned);
-            const hasTotalKeyword = /\b(?:total|wides)\b/.test(cleaned);
+            const asrCleaned = normalizeDeliveryAsrTranscript(cleaned, state, ctx);
+            if (!asrCleaned || hasDisallowedWords(asrCleaned, WIDE_DISAMBIGUATE_ALLOWED_WORDS)) {
+                return {
+                    type: 'NEEDS_FOLLOW_UP',
+                    transcript,
+                    followUp: {
+                        ...followUp,
+                        prompt: `Please choose one option: ${followUp.options.map(o => o.label).join(' OR ')}.`,
+                        stateFingerprint: ctx.stateFingerprint
+                    }
+                };
+            }
 
-            if (/^(?:first|option\s+(?:1|one|a))$/.test(cleaned) && followUp.options[0]) {
+            let resolvedExtraRuns: number | null = null;
+            const nums = extractAllNumbers(asrCleaned);
+            const hasPlusKeyword = /\b(?:plus|and|with|additional|extra|more)\b/.test(asrCleaned);
+            const hasTotalKeyword = /\b(?:total|wides)\b/.test(asrCleaned);
+
+            if (/^(?:first|option\s+(?:1|one|a))$/.test(asrCleaned) && followUp.options[0]) {
                 resolvedExtraRuns = followUp.options[0].extraRuns;
-            } else if (/^(?:second|option\s+(?:2|two|b))$/.test(cleaned) && followUp.options[1]) {
+            } else if (/^(?:second|option\s+(?:2|two|b))$/.test(asrCleaned) && followUp.options[1]) {
                 resolvedExtraRuns = followUp.options[1].extraRuns;
             } else if (hasPlusKeyword && !hasTotalKeyword) {
                 if (nums.length === 1) {
@@ -2381,14 +2542,28 @@ export function resolveVoiceFollowUpUtterance(
             if (!ctx.readyForDelivery) {
                 return handlePreDeliveryReadiness(transcript, state, ctx, options?.confidence);
             }
-            const nbAccrualCleaned = cleaned.replace(/\bno\s*balls?\b/g, ' ').replace(/\s+/g, ' ').trim();
+            const nbAccrualRaw = cleaned.replace(/\bno\s*balls?\b/g, ' ').replace(/\s+/g, ' ').trim();
             if (
-                !nbAccrualCleaned ||
-                UNCERTAINTY_RE.test(nbAccrualCleaned) ||
-                NEGATIVE_WORD_RE.test(nbAccrualCleaned) ||
-                FOLLOWUP_NEGATION_RE.test(nbAccrualCleaned) ||
-                hasDisallowedWords(nbAccrualCleaned, NOBALL_ACCRUAL_ALLOWED_WORDS)
+                !nbAccrualRaw ||
+                UNCERTAINTY_RE.test(nbAccrualRaw) ||
+                NEGATIVE_WORD_RE.test(nbAccrualRaw) ||
+                FOLLOWUP_NEGATION_RE.test(nbAccrualRaw)
             ) {
+                return {
+                    type: 'NEEDS_FOLLOW_UP',
+                    transcript,
+                    followUp: {
+                        ...followUp,
+                        prompt: 'Please say "batsman" (off the bat) or "byes", or tap an option.',
+                        stateFingerprint: ctx.stateFingerprint
+                    }
+                };
+            }
+            const nbAccrualCleaned = normalizeDeliveryAsrTranscript(cleaned, state, ctx)
+                .replace(/\bno\s*balls?\b/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!nbAccrualCleaned || hasDisallowedWords(nbAccrualCleaned, NOBALL_ACCRUAL_ALLOWED_WORDS)) {
                 return {
                     type: 'NEEDS_FOLLOW_UP',
                     transcript,
@@ -2491,8 +2666,9 @@ export function resolveVoiceFollowUpUtterance(
                     }
                 };
             }
-            const nums = extractAllNumbers(cleaned);
-            if (nums.length === 1 && nums[0] >= 1 && nums[0] <= 6 && !hasDisallowedWords(cleaned, NOBALL_ALLOWED_WORDS)) {
+            const asrCleaned = normalizeDeliveryAsrTranscript(cleaned, state, ctx);
+            const nums = extractAllNumbers(asrCleaned);
+            if (nums.length === 1 && nums[0] >= 1 && nums[0] <= 6 && !hasDisallowedWords(asrCleaned, NOBALL_ALLOWED_WORDS)) {
                 const outcome = buildExtraRunsCountOutcome(followUp.deliveryType, nums[0], ctx, transcript);
                 return maybeWrapLowConfidence(outcome, ctx, options?.confidence);
             }
@@ -2967,37 +3143,190 @@ export function resolveVoiceFollowUpSelection(
     }
 }
 
-function trySingleDistinctAlternativeApply(
-    alternatives: VoiceAlternative[],
-    state: GameState
-): VoiceParseOutcome | null {
-    const distinctApplies = new Map<string, Extract<VoiceParseOutcome, { type: 'APPLY_ACTION' }>>();
-
-    for (let i = 1; i < alternatives.length; i++) {
-        const alt = alternatives[i];
-        if (!alt || typeof alt.transcript !== 'string' || !alt.transcript.trim()) continue;
-
-        const outcome = parseVoiceUtterance(alt.transcript, state, { confidence: alt.confidence });
-        if (outcome.type === 'NEEDS_FOLLOW_UP' && outcome.followUp.kind === 'CLARIFY_UNMAPPED') {
-            continue;
-        }
-        if (outcome.type === 'APPLY_ACTION') {
-            const key = `${JSON.stringify(outcome.action)}|${outcome.dismissalKind ?? ''}`;
-            if (!distinctApplies.has(key)) {
-                distinctApplies.set(key, outcome);
-            }
-            continue;
-        }
-        // Any other recognized intent (non-CLARIFY_UNMAPPED follow-up, low-confidence delivery, or BLOCKED)
-        // represents a competing interpretation: fail closed rather than silently applying a lower-ranked action.
-        return null;
+function getOutcomeSemanticKey(outcome: VoiceParseOutcome): string | null {
+    if (outcome.type === 'APPLY_ACTION') {
+        return `ACTION:${JSON.stringify(outcome.action)}|${outcome.dismissalKind ?? ''}`;
+    }
+    if (outcome.type === 'BLOCKED') {
+        return `BLOCKED:${outcome.code}`;
+    }
+    if (outcome.type === 'CANCELLED') {
+        return 'CANCELLED';
     }
 
-    if (distinctApplies.size === 1) {
-        const only = distinctApplies.values().next().value;
+    const fu = outcome.followUp;
+    switch (fu.kind) {
+        case 'CLARIFY_UNMAPPED':
+            return null;
+        case 'CONFIRM_DELIVERY': {
+            const dismissalKey = fu.dismissalKind ?? '';
+            if (fu.reason === 'LOW_CONFIDENCE') {
+                return `ACTION:${JSON.stringify(fu.action)}|${dismissalKey}`;
+            }
+            return `CONFIRM:${fu.reason}|${JSON.stringify(fu.action)}|${dismissalKey}`;
+        }
+        case 'EXTRA_RUNS_COUNT':
+            return `EXTRA_RUNS_COUNT:${fu.deliveryType}`;
+        case 'NOBALL_ACCRUAL':
+            return `NOBALL_ACCRUAL:${fu.extraRuns}`;
+        case 'DISAMBIGUATE_WIDE':
+            return `DISAMBIGUATE_WIDE:${fu.spokenNumber}|${JSON.stringify(fu.options.map(o => o.extraRuns))}`;
+        case 'WICKET_DISMISSAL_TYPE':
+            return 'WICKET_DISMISSAL_TYPE';
+        case 'RUN_OUT_DETAILS':
+            return `RUN_OUT_DETAILS:${String(fu.isStriker)}|${String(fu.extraRuns)}|${fu.accrueTo}`;
+        case 'NEXT_BATTER':
+            return `NEXT_BATTER:${fu.slot}|${fu.candidates.join(',')}`;
+        case 'NEXT_BOWLER':
+            return `NEXT_BOWLER:${fu.candidates.join(',')}|${String(fu.relaxed)}|${String(fu.exhausted)}`;
+    }
+}
+
+function trySingleDistinctAlternativeOutcome(outcomes: VoiceParseOutcome[]): VoiceParseOutcome | null {
+    const distinctOutcomes = new Map<string, VoiceParseOutcome>();
+
+    for (const outcome of outcomes) {
+        const key = getOutcomeSemanticKey(outcome);
+        if (key === null) continue;
+
+        const existing = distinctOutcomes.get(key);
+        if (!existing) {
+            distinctOutcomes.set(key, outcome);
+        } else if (
+            existing.type === 'NEEDS_FOLLOW_UP' &&
+            existing.followUp.kind === 'CONFIRM_DELIVERY' &&
+            existing.followUp.reason === 'LOW_CONFIDENCE' &&
+            outcome.type === 'APPLY_ACTION'
+        ) {
+            distinctOutcomes.set(key, outcome);
+        }
+    }
+
+    if (distinctOutcomes.size === 1) {
+        const only = distinctOutcomes.values().next().value;
         return only ?? null;
     }
     return null;
+}
+
+function didFollowUpMakeProgress(activeFollowUp: VoiceFollowUp, resolved: VoiceParseOutcome): boolean {
+    if (resolved.type === 'APPLY_ACTION' || resolved.type === 'CANCELLED' || resolved.type === 'BLOCKED') {
+        return true;
+    }
+    if (resolved.type === 'NEEDS_FOLLOW_UP') {
+        if (resolved.followUp.kind === 'CLARIFY_UNMAPPED') {
+            return false;
+        }
+        const activeKey = getOutcomeSemanticKey({
+            type: 'NEEDS_FOLLOW_UP',
+            followUp: activeFollowUp,
+            transcript: ''
+        });
+        const resolvedKey = getOutcomeSemanticKey(resolved);
+        return activeKey !== resolvedKey;
+    }
+    return false;
+}
+
+function hasAnyDismissalToken(text: string): boolean {
+    return /\b(?:bowled|caught|catch|lbw|leg\s+before(?:\s+wicket)?|stumped|stumping|hit\s*wicket|hitwicket|run\s*outs?|wicket|out|dismissed|gone|howzat|howz\s*that)\b/.test(text);
+}
+
+function hasExplicitNegationOrUncertainty(
+    primaryTranscript: string,
+    state: GameState,
+    ctx: VoiceMatchContext,
+    activeFollowUp?: VoiceFollowUp | null
+): boolean {
+    const rawNorm = normalizeTranscript(primaryTranscript);
+    if (!rawNorm) return false;
+
+    if (CANCEL_RE.test(rawNorm)) {
+        return true;
+    }
+
+    if (activeFollowUp && (activeFollowUp.kind === 'NEXT_BATTER' || activeFollowUp.kind === 'NEXT_BOWLER')) {
+        return (
+            NEGATION_NOT_OUT_RE.test(rawNorm) ||
+            NEGATIVE_WORD_RE.test(rawNorm) ||
+            UNCERTAINTY_RE.test(rawNorm) ||
+            FOLLOWUP_NEGATION_RE.test(rawNorm)
+        );
+    }
+
+    const dictatedNorm = stripLeadingFillers(normalizeTranscript(preprocessDeliveryDictation(primaryTranscript)));
+    if (!dictatedNorm) return false;
+
+    if (
+        NEGATION_NOT_OUT_RE.test(dictatedNorm) ||
+        NEGATIVE_WORD_RE.test(dictatedNorm) ||
+        UNCERTAINTY_RE.test(dictatedNorm)
+    ) {
+        return true;
+    }
+
+    const dictatedNoBallStripped = dictatedNorm
+        .replace(/\bno\s*balls?\b/g, ' ')
+        .replace(/\bno\s+runs?\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    if (STRONG_NEGATION_RE.test(dictatedNoBallStripped)) {
+        return true;
+    }
+
+    if (activeFollowUp && activeFollowUp.kind !== 'CLARIFY_UNMAPPED') {
+        if (activeFollowUp.kind === 'WICKET_DISMISSAL_TYPE') {
+            return DISMISSAL_NEGATION_RE.test(dictatedNoBallStripped);
+        }
+        return FOLLOWUP_NEGATION_RE.test(dictatedNoBallStripped);
+    }
+
+    const asrNorm = normalizeDeliveryAsrTranscript(dictatedNorm, state, ctx);
+    const asrNoBallStripped = asrNorm
+        .replace(/\bno\s*balls?\b/g, ' ')
+        .replace(/\bno\s+runs?\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    if (
+        NEGATION_NOT_OUT_RE.test(asrNoBallStripped) ||
+        NEGATIVE_WORD_RE.test(asrNoBallStripped) ||
+        UNCERTAINTY_RE.test(asrNoBallStripped) ||
+        STRONG_NEGATION_RE.test(asrNoBallStripped)
+    ) {
+        return true;
+    }
+
+    const hasDismissal = hasAnyDismissalToken(dictatedNoBallStripped) || hasAnyDismissalToken(asrNoBallStripped);
+    if (hasDismissal && (DISMISSAL_NEGATION_RE.test(dictatedNoBallStripped) || DISMISSAL_NEGATION_RE.test(asrNoBallStripped))) {
+        return true;
+    }
+
+    if (/\bno\b/.test(asrNoBallStripped)) {
+        if (
+            /^no$/.test(asrNoBallStripped) ||
+            extractAllNumbers(asrNoBallStripped).length > 0 ||
+            /\b(?:wides?|byes?|leg\s*byes?|lbs?)\b/.test(asrNoBallStripped)
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function evaluateTopLevelAlternatives(
+    alternatives: VoiceAlternative[],
+    state: GameState
+): VoiceParseOutcome | null {
+    const altOutcomes: VoiceParseOutcome[] = [];
+    for (let i = 1; i < alternatives.length; i++) {
+        const alt = alternatives[i];
+        if (!alt || typeof alt.transcript !== 'string' || !alt.transcript.trim()) continue;
+        altOutcomes.push(parseVoiceUtterance(alt.transcript, state, { confidence: alt.confidence }));
+    }
+    return trySingleDistinctAlternativeOutcome(altOutcomes);
 }
 
 export function interpretVoiceAlternatives(
@@ -3029,13 +3358,26 @@ export function interpretVoiceAlternatives(
             { confidence: primaryConfidence }
         );
         if (
-            activeFollowUp.kind === 'CLARIFY_UNMAPPED' &&
-            resolved.type === 'NEEDS_FOLLOW_UP' &&
-            resolved.followUp.kind === 'CLARIFY_UNMAPPED' &&
-            alternatives.length > 1
+            !didFollowUpMakeProgress(activeFollowUp, resolved) &&
+            alternatives.length > 1 &&
+            !hasExplicitNegationOrUncertainty(primaryTranscript, state, ctx, activeFollowUp)
         ) {
-            const fallback = trySingleDistinctAlternativeApply(alternatives, state);
-            if (fallback) return fallback;
+            const progressedOutcomes: VoiceParseOutcome[] = [];
+            for (let i = 1; i < alternatives.length; i++) {
+                const alt = alternatives[i];
+                if (!alt || typeof alt.transcript !== 'string' || !alt.transcript.trim()) continue;
+                const altOutcome = resolveVoiceFollowUpUtterance(
+                    activeFollowUp,
+                    alt.transcript,
+                    state,
+                    { confidence: alt.confidence }
+                );
+                if (didFollowUpMakeProgress(activeFollowUp, altOutcome)) {
+                    progressedOutcomes.push(altOutcome);
+                }
+            }
+            const recovered = trySingleDistinctAlternativeOutcome(progressedOutcomes);
+            if (recovered) return recovered;
         }
         return resolved;
     }
@@ -3044,9 +3386,10 @@ export function interpretVoiceAlternatives(
     if (
         primaryOutcome.type === 'NEEDS_FOLLOW_UP' &&
         primaryOutcome.followUp.kind === 'CLARIFY_UNMAPPED' &&
-        alternatives.length > 1
+        alternatives.length > 1 &&
+        !hasExplicitNegationOrUncertainty(primaryTranscript, state, ctx)
     ) {
-        const fallback = trySingleDistinctAlternativeApply(alternatives, state);
+        const fallback = evaluateTopLevelAlternatives(alternatives, state);
         if (fallback) return fallback;
     }
 

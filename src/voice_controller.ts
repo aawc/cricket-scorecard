@@ -121,6 +121,8 @@ let cachedProbedInstance: SpeechRecognitionLike | null = null;
 let activeRecognition: SpeechRecognitionLike | null = null;
 let captureSessionId = 0;
 let sessionFinalConsumed = false;
+let sessionAborted = false;
+let lastSessionInterim = '';
 
 let voiceStatus: VoiceUIStatus = 'IDLE';
 let lastTranscript = '';
@@ -128,6 +130,7 @@ let feedbackMessage = '';
 let activeFollowUp: VoiceFollowUp | null = null;
 let followUpRenderToken = 0;
 let lastAppliedFingerprint: string | null = null;
+let lastFollowUpRenderKey: string | null = null;
 
 let uiRefreshCallback: (() => void) | null = null;
 let syncListenersBound = false;
@@ -157,6 +160,8 @@ function stopActiveCaptureIfRunning(): void {
     if (activeRecognition || voiceStatus === 'LISTENING' || voiceStatus === 'PROCESSING') {
         captureSessionId++;
         sessionFinalConsumed = false;
+        sessionAborted = true;
+        lastSessionInterim = '';
         detachActiveRecognition(true);
     }
 }
@@ -333,6 +338,174 @@ function createFollowUpButton(
     return btn;
 }
 
+function combineSegmentConfidences(confs: Array<number | undefined>): number | undefined {
+    let minPositive = Infinity;
+    let sawZero = false;
+    for (const c of confs) {
+        if (typeof c !== 'number' || !Number.isFinite(c)) continue;
+        if (c > 0 && c < minPositive) {
+            minPositive = c;
+        } else if (c === 0) {
+            sawZero = true;
+        }
+    }
+    if (minPositive < Infinity) return minPositive;
+    return sawZero ? 0 : undefined;
+}
+
+function combineFinalRecognitionSegments(segments: SpeechRecognitionResultLike[]): VoiceAlternative[] {
+    if (!Array.isArray(segments) || segments.length === 0) return [];
+
+    if (segments.length === 1) {
+        const seg = segments[0];
+        const out: VoiceAlternative[] = [];
+        for (let j = 0; j < seg.length; j++) {
+            const alt = seg[j];
+            if (!alt || typeof alt.transcript !== 'string') continue;
+            const trimmed = alt.transcript.trim();
+            if (!trimmed) continue;
+            out.push({
+                transcript: trimmed,
+                confidence: typeof alt.confidence === 'number' && Number.isFinite(alt.confidence) ? alt.confidence : undefined
+            });
+        }
+        return out;
+    }
+
+    const segAlternatives: Array<Array<{ transcript: string; confidence?: number }>> = [];
+    for (const seg of segments) {
+        const alts: Array<{ transcript: string; confidence?: number }> = [];
+        const seenSeg = new Set<string>();
+        for (let j = 0; j < seg.length; j++) {
+            const alt = seg[j];
+            if (!alt || typeof alt.transcript !== 'string') continue;
+            const trimmed = alt.transcript.trim();
+            if (!trimmed) continue;
+            const key = trimmed.toLowerCase();
+            if (seenSeg.has(key)) continue;
+            seenSeg.add(key);
+            alts.push({
+                transcript: trimmed,
+                confidence: typeof alt.confidence === 'number' && Number.isFinite(alt.confidence) ? alt.confidence : undefined
+            });
+        }
+        if (alts.length > 0) {
+            segAlternatives.push(alts);
+        }
+    }
+
+    if (segAlternatives.length === 0) return [];
+    if (segAlternatives.length === 1) return segAlternatives[0];
+
+    const MAX_COMBINED_ALTERNATIVES = 5;
+    const out: VoiceAlternative[] = [];
+    const seenCombined = new Set<string>();
+
+    const pushCombination = (indices: number[]): void => {
+        const parts: string[] = [];
+        const confs: Array<number | undefined> = [];
+        for (let s = 0; s < segAlternatives.length; s++) {
+            const chosen = segAlternatives[s][indices[s]];
+            parts.push(chosen.transcript);
+            confs.push(chosen.confidence);
+        }
+        const transcript = parts.join(' ').trim();
+        if (!transcript) return;
+        const dedupKey = transcript.toLowerCase();
+        if (seenCombined.has(dedupKey)) return;
+        seenCombined.add(dedupKey);
+        out.push({
+            transcript,
+            confidence: combineSegmentConfidences(confs)
+        });
+    };
+
+    const queue: Array<{ indices: number[]; startSeg: number }> = [
+        { indices: new Array<number>(segAlternatives.length).fill(0), startSeg: 0 }
+    ];
+    let head = 0;
+    const MAX_EXPANSIONS = 64;
+
+    while (head < queue.length && out.length < MAX_COMBINED_ALTERNATIVES && head < MAX_EXPANSIONS) {
+        const { indices, startSeg } = queue[head++];
+        pushCombination(indices);
+        if (out.length >= MAX_COMBINED_ALTERNATIVES) break;
+        for (let s = startSeg; s < segAlternatives.length; s++) {
+            if (indices[s] + 1 < segAlternatives[s].length) {
+                const next = indices.slice();
+                next[s] = indices[s] + 1;
+                queue.push({ indices: next, startSeg: s });
+            }
+        }
+    }
+
+    return out;
+}
+
+function buildFollowUpRenderKey(followUp: VoiceFollowUp | null, token: number, spectator: boolean): string {
+    if (spectator || !followUp) return 'HIDDEN';
+
+    let detail: unknown = null;
+    switch (followUp.kind) {
+        case 'WICKET_DISMISSAL_TYPE':
+            detail = 'WICKET_DISMISSAL_TYPE';
+            break;
+        case 'RUN_OUT_DETAILS':
+            detail = {
+                isStriker: followUp.isStriker,
+                extraRuns: followUp.extraRuns,
+                accrueTo: followUp.accrueTo,
+                strikerName: followUp.strikerName,
+                nonStrikerName: followUp.nonStrikerName
+            };
+            break;
+        case 'DISAMBIGUATE_WIDE':
+            detail = {
+                spokenNumber: followUp.spokenNumber,
+                options: followUp.options
+            };
+            break;
+        case 'NOBALL_ACCRUAL':
+            detail = { extraRuns: followUp.extraRuns };
+            break;
+        case 'EXTRA_RUNS_COUNT':
+            detail = { deliveryType: followUp.deliveryType };
+            break;
+        case 'CONFIRM_DELIVERY':
+            detail = {
+                summary: followUp.summary,
+                reason: followUp.reason,
+                dismissalKind: followUp.dismissalKind,
+                action: followUp.action
+            };
+            break;
+        case 'CLARIFY_UNMAPPED':
+            detail = { reason: followUp.reason };
+            break;
+        case 'NEXT_BATTER':
+            detail = {
+                slot: followUp.slot,
+                candidates: followUp.candidates
+            };
+            break;
+        case 'NEXT_BOWLER':
+            detail = {
+                candidates: followUp.candidates,
+                relaxed: followUp.relaxed,
+                exhausted: followUp.exhausted
+            };
+            break;
+    }
+
+    return JSON.stringify({
+        token,
+        kind: followUp.kind,
+        fp: followUp.stateFingerprint,
+        prompt: followUp.prompt,
+        detail
+    });
+}
+
 function renderFollowUpCard(): void {
     if (typeof document === 'undefined') return;
     const cardEl = getEl('voice-followup-card');
@@ -342,19 +515,42 @@ function renderFollowUpCard(): void {
 
     const spectator = isSpectatorSession();
     if (spectator || !activeFollowUp) {
+        const alreadyHidden =
+            lastFollowUpRenderKey === 'HIDDEN' &&
+            cardEl.classList.contains('d-none') &&
+            cardEl.getAttribute('aria-hidden') === 'true' &&
+            actionsEl.children.length === 0 &&
+            promptEl.textContent === '';
+        if (alreadyHidden) return;
+
         blurFocusedDescendant(cardEl);
         promptEl.textContent = '';
         actionsEl.innerHTML = '';
         cardEl.classList.add('d-none');
         cardEl.setAttribute('aria-hidden', 'true');
+        lastFollowUpRenderKey = 'HIDDEN';
+        return;
+    }
+
+    const fu = activeFollowUp;
+    const nextKey = buildFollowUpRenderKey(fu, followUpRenderToken, spectator);
+    const hasRenderedContent =
+        fu.kind === 'NEXT_BOWLER' && fu.exhausted
+            ? (promptEl.textContent || '').length > 0
+            : actionsEl.children.length > 0;
+    if (
+        lastFollowUpRenderKey === nextKey &&
+        !cardEl.classList.contains('d-none') &&
+        cardEl.getAttribute('aria-hidden') === null &&
+        hasRenderedContent
+    ) {
         return;
     }
 
     cardEl.classList.remove('d-none');
     cardEl.removeAttribute('aria-hidden');
     actionsEl.innerHTML = '';
-
-    const fu = activeFollowUp;
+    lastFollowUpRenderKey = nextKey;
     switch (fu.kind) {
         case 'WICKET_DISMISSAL_TYPE': {
             promptEl.textContent = fu.prompt;
@@ -799,6 +995,8 @@ export function getVoiceControllerState(): VoiceControllerSnapshot {
 export function abortVoiceCapture(silent: boolean = false): void {
     captureSessionId++;
     sessionFinalConsumed = false;
+    sessionAborted = true;
+    lastSessionInterim = '';
     detachActiveRecognition(true);
 
     const supported = isVoiceRecognitionSupported();
@@ -912,6 +1110,7 @@ export function syncVoiceScoringVisibility(): void {
 }
 
 export function initVoiceScoringUI(onRefresh?: () => void): void {
+    lastFollowUpRenderKey = null;
     if (onRefresh) {
         uiRefreshCallback = onRefresh;
     }
@@ -985,12 +1184,14 @@ export function toggleVoicePushToTalk(): boolean {
 
     const sessionId = ++captureSessionId;
     sessionFinalConsumed = false;
+    sessionAborted = false;
+    lastSessionInterim = '';
     activeRecognition = recognition;
 
     recognition.lang = getPreferredEnglishLocale();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.maxAlternatives = 3;
+    recognition.maxAlternatives = 5;
 
     recognition.onstart = () => {
         if (sessionId !== captureSessionId) return;
@@ -1014,32 +1215,23 @@ export function toggleVoicePushToTalk(): boolean {
         const results = event?.results;
         if (!results || typeof results.length !== 'number' || results.length === 0) return;
 
-        const startIdx = typeof event.resultIndex === 'number' && event.resultIndex >= 0 ? event.resultIndex : 0;
-        let finalResult: SpeechRecognitionResultLike | null = null;
+        const finalSegments: SpeechRecognitionResultLike[] = [];
         const interimParts: string[] = [];
 
-        for (let i = startIdx; i < results.length; i++) {
+        for (let i = 0; i < results.length; i++) {
             const res = results[i];
             if (!res) continue;
             if (res.isFinal) {
-                finalResult = res;
+                finalSegments.push(res);
             } else if (res.length > 0 && res[0] && typeof res[0].transcript === 'string') {
                 interimParts.push(res[0].transcript);
             }
         }
 
-        if (finalResult) {
+        if (finalSegments.length > 0) {
             sessionFinalConsumed = true;
-            const alternatives: VoiceAlternative[] = [];
-            for (let j = 0; j < finalResult.length; j++) {
-                const alt = finalResult[j];
-                if (alt && typeof alt.transcript === 'string') {
-                    alternatives.push({
-                        transcript: alt.transcript,
-                        confidence: typeof alt.confidence === 'number' ? alt.confidence : undefined
-                    });
-                }
-            }
+            lastSessionInterim = '';
+            const alternatives = combineFinalRecognitionSegments(finalSegments);
             voiceStatus = 'PROCESSING';
             detachActiveRecognition(false);
             handleVoiceRecognitionAlternatives(alternatives);
@@ -1048,6 +1240,7 @@ export function toggleVoicePushToTalk(): boolean {
 
         const interimText = interimParts.join(' ').trim();
         if (interimText) {
+            lastSessionInterim = interimText;
             lastTranscript = interimText;
             renderVoiceUI();
         }
@@ -1055,6 +1248,8 @@ export function toggleVoicePushToTalk(): boolean {
 
     recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
         if (sessionId !== captureSessionId) return;
+        sessionAborted = true;
+        lastSessionInterim = '';
         detachActiveRecognition(false);
 
         const code = String(event?.error || 'unknown');
@@ -1097,7 +1292,22 @@ export function toggleVoicePushToTalk(): boolean {
 
     recognition.onend = () => {
         if (sessionId !== captureSessionId) return;
+        const pendingInterim = !sessionFinalConsumed && !sessionAborted ? lastSessionInterim.trim() : '';
+        lastSessionInterim = '';
         detachActiveRecognition(false);
+
+        if (
+            pendingInterim &&
+            !isSpectatorSession() &&
+            (voiceStatus === 'LISTENING' || voiceStatus === 'PROCESSING') &&
+            gameState.phase === 'PLAYING_INNINGS' &&
+            !gameState.match.matchOver
+        ) {
+            sessionFinalConsumed = true;
+            handleVoiceRecognitionAlternatives([{ transcript: pendingInterim, confidence: 0.4 }]);
+            return;
+        }
+
         if (voiceStatus === 'LISTENING' || voiceStatus === 'PROCESSING') {
             voiceStatus = activeFollowUp ? 'FOLLOW_UP' : (isVoiceRecognitionSupported() ? 'IDLE' : 'UNSUPPORTED');
             renderVoiceUI();
@@ -1117,6 +1327,8 @@ export function toggleVoicePushToTalk(): boolean {
             message: err?.message || String(err)
         });
         captureSessionId++;
+        sessionAborted = true;
+        lastSessionInterim = '';
         detachActiveRecognition(false);
         voiceStatus = 'ERROR';
         feedbackMessage = `[ERROR] Unable to start voice capture (${err?.name || 'Error'}). Tap to retry or use keypad buttons.`;
@@ -1126,7 +1338,6 @@ export function toggleVoicePushToTalk(): boolean {
 
     if (sessionId === captureSessionId && activeRecognition === recognition) {
         haptics.tap();
-        audioSynth.playKeyClick();
         renderVoiceUI();
     }
     return true;
